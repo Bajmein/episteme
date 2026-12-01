@@ -33,6 +33,13 @@ RECALL_FEW_TERMS = 3
 RECALL_FOREIGN_MAX = 2  # recalled memories of another project of the group, at most
 RECALL_AGAIN_AFTER = 10  # messages after which a recalled memory can be suggested again
 REPLY_TERMS = 20  # identifier words kept from the agent's last reply (Stop hook)
+# Messages Claude Code itself puts in ${prompt}: background task results, messages from
+# other sessions or subagents, and the summary that continues a compacted conversation.
+HARNESS_PREFIXES = (
+    "<task-notification>",
+    "Another Claude session sent a message:",
+    "This session is being continued from a previous conversation",
+)
 
 WRITES: int = 0  # memories written in this process by agent calls (remember, revise); see server
 STATE_SAVES: int = 0  # session states saved in this process by agent calls; see server
@@ -388,7 +395,12 @@ def _search_memories(engine: Engine, counted: list[str], scope: list[str]) -> li
 def recall(
     engine: Engine, prompt: str, project: str, st: SessionState, skip: set[str]
 ) -> tuple[str, list[dict[str, Any]]]:
-    """Memories whose title, tags or keywords hold a rare word of the message or last reply."""
+    """Memories whose title, tags or keywords hold a rare word of the message or last reply.
+
+    Nothing for messages Claude Code generates (HARNESS_PREFIXES): they keep the reply terms.
+    """
+    if prompt.lstrip().startswith(HARNESS_PREFIXES):
+        return "", []
     terms = _recall_terms(prompt)
     terms += [t for t in st.reply_terms if t not in terms]
     st.reply_terms = []
