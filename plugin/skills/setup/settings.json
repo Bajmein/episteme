@@ -36,6 +36,23 @@
         ]
       }
     ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "episteme",
+            "tool": "context",
+            "input": {
+              "mode": "welcome",
+              "session": "${session_id}",
+              "prompt": "${last_assistant_message}",
+              "hook_event": "${hook_event_name}"
+            }
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "Edit|Write|mcp__serena__replace_.*|mcp__serena__insert_.*|mcp__serena__delete_lines|mcp__serena__rename_symbol|mcp__serena__safe_delete_symbol",

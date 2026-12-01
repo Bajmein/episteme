@@ -159,6 +159,9 @@ def test_setup_hooks_drive_the_session_state_without_checkpoint() -> None:
     assert capture["input"]["transcript"] == "${transcript_path}"
     assert prompt["input"]["project_dir"] == "${cwd}"
     assert prompt["input"]["transcript"] == "${transcript_path}"
+    [stop] = _hook(settings, "Stop")
+    assert stop["tool"] == "context" and stop["input"]["mode"] == "welcome"
+    assert stop["input"]["prompt"] == "${last_assistant_message}"
     assert end["input"]["transcript"] == "${transcript_path}"
     assert settings["hooks"]["SessionEnd"][0]["matcher"] == "clear"
     assert restore["input"]["action"] == "restore" and restore["input"]["source"] == "${source}"
