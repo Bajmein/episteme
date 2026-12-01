@@ -17,6 +17,7 @@ from episteme.vault import (
     Backup,
     Maintenance,
     Plans,
+    Recall,
     Vault,
     Zone,
     is_ignored,
@@ -69,6 +70,38 @@ def test_declared_plan_zone_replaces_the_implicit_one(vault: Path) -> None:
     ],
 )
 def test_bad_plans_config_stops_startup(vault: Path, extra: str, needle: str) -> None:
+    _append_config(vault, extra)
+
+    with pytest.raises(StartupError, match=needle):
+        load_config(vault)
+
+
+def test_recall_groups_default_to_none(vault: Path) -> None:
+    assert load_config(vault).recall == Recall()
+    assert Recall().groups == ()
+
+
+def test_recall_groups_load_when_valid(vault: Path) -> None:
+    _append_config(vault, '[recall]\ngroups = [["empresa", "filial"], ["a", "b", "c"]]')
+
+    cfg = load_config(vault)
+
+    assert cfg.recall.groups == (("empresa", "filial"), ("a", "b", "c"))
+
+
+@pytest.mark.parametrize(
+    ("extra", "needle"),
+    [
+        ('[recall]\ngroups = "empresa"', "groups must be a list of lists"),
+        ('[recall]\ngroups = ["empresa", "filial"]', "groups must be a list of lists"),
+        ('[recall]\ngroups = [["empresa"]]', "at least 2 projects"),
+        ('[recall]\ngroups = [["empresa", ""]]', "non-empty text"),
+        ('[recall]\ngroups = [["empresa", 3]]', "non-empty text"),
+        ('[recall]\ngroups = [["empresa", "_shared"]]', '"_shared" is always included'),
+        ('[recall]\nmax = 3', 'unknown key "max"'),
+    ],
+)
+def test_bad_recall_config_stops_startup(vault: Path, extra: str, needle: str) -> None:
     _append_config(vault, extra)
 
     with pytest.raises(StartupError, match=needle):

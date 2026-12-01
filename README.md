@@ -117,7 +117,7 @@ No hay comandos que aprender: se usa conversando con Claude.
 | Tú | episteme |
 | :-- | :-- |
 | Empiezas una sesión | Entrega las normas, los recordatorios y las memorias clave |
-| Escribes un mensaje | Sugiere las memorias que vienen al caso |
+| Escribes un mensaje | Sugiere las memorias que vienen al caso, también de los proyectos hermanos que declares y de lo que nombró Claude en su última respuesta |
 | Dices «recuerda que…» | Guarda una memoria, salvo que ya exista una casi igual |
 | Preguntas «¿qué decidimos sobre…?» | Claude busca en el vault antes de responder |
 | Claude va a editar un archivo | Le muestra las normas de ese archivo |

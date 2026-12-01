@@ -120,7 +120,7 @@ There are no commands to learn: you use it by talking to Claude.
 | You | episteme |
 | :-- | :-- |
 | Start a session | Delivers the rules, the reminders and the key memories |
-| Write a message | Suggests the memories that are relevant |
+| Write a message | Suggests the memories that are relevant, also from the sibling projects you declare and from what Claude named in its last reply |
 | Say «remember that…» | Saves a memory, unless an almost identical one exists |
 | Ask «what did we decide about…?» | Claude searches the vault before answering |
 | Claude is about to edit a file | Shows it that file's rules |

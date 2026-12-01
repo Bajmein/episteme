@@ -48,6 +48,7 @@ SESSION_KEYS = (
     "nudge_every",
 )
 PLAN_KEYS = ("archive_days",)
+RECALL_KEYS = ("groups",)
 
 
 @dataclass
@@ -91,6 +92,11 @@ class Plans:
     archive_days: int = DEFAULT_ARCHIVE_DAYS
 
 
+@dataclass(frozen=True)
+class Recall:
+    groups: tuple[tuple[str, ...], ...] = ()
+
+
 @dataclass
 class Config:
     zones: list[Zone] = field(default_factory=list)
@@ -98,6 +104,7 @@ class Config:
     backup: Backup = field(default_factory=Backup)
     session: Session = field(default_factory=Session)
     plans: Plans = field(default_factory=Plans)
+    recall: Recall = field(default_factory=Recall)
 
 
 def _table(data: dict, name: str, allowed: tuple[str, ...]) -> dict:
@@ -166,6 +173,37 @@ def _load_session(data: dict) -> Session:
 def _load_plans(data: dict) -> Plans:
     table = _table(data, "plans", PLAN_KEYS)
     return Plans(archive_days=_int_min1(table, "plans", "archive_days", DEFAULT_ARCHIVE_DAYS))
+
+
+def _is_name(value: object) -> bool:
+    """True for a non-empty text."""
+    return isinstance(value, str) and bool(value)
+
+
+def _recall_group(group: object) -> tuple[str, ...]:
+    """One ``[recall] groups`` entry as a tuple of project names, or raise StartupError."""
+    if not isinstance(group, list):
+        raise StartupError("[recall] groups must be a list of lists of projects.")
+    if len(group) < 2:
+        raise StartupError("[recall] groups: each group needs at least 2 projects.")
+    return _group_names(group)
+
+
+def _group_names(group: list) -> tuple[str, ...]:
+    """The project names of a group: non-empty texts, without ``_shared``."""
+    if not all(map(_is_name, group)):
+        raise StartupError("[recall] groups: each project must be a non-empty text.")
+    if "_shared" in group:
+        raise StartupError('[recall] groups: "_shared" is always included; remove it.')
+    return tuple(group)
+
+
+def _load_recall(data: dict) -> Recall:
+    table = _table(data, "recall", RECALL_KEYS)
+    groups = table.get("groups", [])
+    if not isinstance(groups, list):
+        raise StartupError("[recall] groups must be a list of lists of projects.")
+    return Recall(groups=tuple(_recall_group(g) for g in groups))
 
 
 def _backup_dir(raw: str) -> Path:
@@ -260,6 +298,7 @@ def load_config(root: Path) -> Config:
         _load_backup(data, root),
         _load_session(data),
         _load_plans(data),
+        _load_recall(data),
     )
 
 

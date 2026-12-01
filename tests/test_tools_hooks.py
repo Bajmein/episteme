@@ -95,7 +95,7 @@ async def test_case15_hook_output(vault: Path) -> None:
             assert "decision" not in data and "decision" not in out
             where = {"file": "nothing/here.py", "hook_event": event}
             assert await c.call("context", mode=mode, **where) == (False, "")
-        text = await c.error("context", mode="surface", file=GUARD, hook_event="Stop")
+        text = await c.error("context", mode="surface", file=GUARD, hook_event="Notification")
         assert text.startswith("invalid_argument:")
 
 

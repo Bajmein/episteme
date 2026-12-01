@@ -23,7 +23,7 @@ def test_render_per_event() -> None:
     for event in hookmode.EVENTS:
         assert hookmode.render(event, "") == ""
     with pytest.raises(EpistemeError) as err:
-        hookmode.check("Stop")
+        hookmode.check("Notification")
     assert err.value.code == "invalid_argument"
 
 

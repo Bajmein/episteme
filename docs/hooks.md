@@ -6,7 +6,7 @@
 
 ![Secuencia al compactar o con /clear: session gate, capture, end y restore, y el agente extractor que pone al día el estado](../static/diagrams/compactar-clear.png)
 
-Los hooks son `type: "mcp_tool"` y llaman a los mismos tools. En `UserPromptSubmit`, `SessionStart`, `PreToolUse` y `PostToolUse` el tool devuelve el objeto JSON `{"hookSpecificOutput": {"hookEventName", "additionalContext"}}` (en Claude Code 2.1.322 el texto plano de un hook `mcp_tool` no llega al modelo); en `SessionStart` puede llevar además un `systemMessage` para la persona; en `PostCompact` y `SessionEnd`, nada. En `PreCompact`, `session(action="gate")` devuelve **texto plano**: las instrucciones para que el resumen de la compactación termine con el estado de la sesión al día entre `<estado-sesion>` y `</estado-sesion>`. Claude Code añade el stdout de un `PreCompact` que no bloquea a las instrucciones del resumen (manual o automático; comprobado con un hook `mcp_tool` en Claude Code 2.1.330) y se lo muestra a la persona; nunca empieza por `{`, que Claude Code leería como JSON (ver [Estado de la sesión](sesion.md)). Sin nada que decir, la salida es una cadena vacía. Los tools nunca devuelven `decision`, `permissionDecision` ni `continue: false`: ningún hook de episteme bloquea. La única excepción es `plugin/hooks/digest-allow.py`, que solo devuelve `permissionDecision: "allow"` para el script del extractor (ver [Estado de la sesión](sesion.md)).
+Los hooks son `type: "mcp_tool"` y llaman a los mismos tools. En `UserPromptSubmit`, `SessionStart`, `PreToolUse` y `PostToolUse` el tool devuelve el objeto JSON `{"hookSpecificOutput": {"hookEventName", "additionalContext"}}` (en Claude Code 2.1.322 el texto plano de un hook `mcp_tool` no llega al modelo); en `SessionStart` puede llevar además un `systemMessage` para la persona; en `PostCompact`, `SessionEnd` y `Stop`, nada. En `PreCompact`, `session(action="gate")` devuelve **texto plano**: las instrucciones para que el resumen de la compactación termine con el estado de la sesión al día entre `<estado-sesion>` y `</estado-sesion>`. Claude Code añade el stdout de un `PreCompact` que no bloquea a las instrucciones del resumen (manual o automático; comprobado con un hook `mcp_tool` en Claude Code 2.1.330) y se lo muestra a la persona; nunca empieza por `{`, que Claude Code leería como JSON (ver [Estado de la sesión](sesion.md)). Sin nada que decir, la salida es una cadena vacía. Los tools nunca devuelven `decision`, `permissionDecision` ni `continue: false`: ningún hook de episteme bloquea. La única excepción es `plugin/hooks/digest-allow.py`, que solo devuelve `permissionDecision: "allow"` para el script del extractor (ver [Estado de la sesión](sesion.md)).
 
 agy y Copilot CLI no tienen hooks `mcp_tool`. `/episteme:agy` y `/episteme:copilot` copian a cada proyecto `plugin/hooks/episteme-hook.py`, un hook `command` que hace de cliente MCP de un solo uso: lanza el servidor con la config MCP del proyecto (`.agents/mcp_config.json` o `.github/mcp.json`), llama a `context` y responde en el formato de cada cliente (`injectSteps` en agy, `additionalContext` en Copilot). Solo cubre dos eventos: al empezar, `context(mode="welcome")`; con cada mensaje de 15 caracteres o más, sin contar un `/comando` inicial (en agy, solo en la primera llamada al modelo), `context(mode="task")` con 800 tokens. Ante cualquier fallo responde `{}`. Detalle en [agy](instalacion.md#agy-opcional) y [Copilot CLI](instalacion.md#copilot-cli-opcional).
 
@@ -20,6 +20,12 @@ Bloque para el `settings.json` del proyecto:
                     "input": { "mode": "welcome", "session": "${session_id}",
                                "prompt": "${prompt}", "project_dir": "${cwd}",
                                "transcript": "${transcript_path}",
+                               "hook_event": "${hook_event_name}" } }] }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "mcp_tool", "server": "episteme", "tool": "context",
+                    "input": { "mode": "welcome", "session": "${session_id}",
+                               "prompt": "${last_assistant_message}",
                                "hook_event": "${hook_event_name}" } }] }
     ],
     "PreToolUse": [
@@ -84,6 +90,8 @@ Bloque para el `settings.json` del proyecto:
   }
 }
 ```
+
+El hook `Stop` corre al terminar cada respuesta del agente. `context` guarda los identificadores de esa respuesta (correos, rutas, nombres con punto, código entre comillas invertidas y nombres propios a mitad de frase, hasta 20 palabras) para el recall del mensaje siguiente, que los suma a los del mensaje y después los olvida. No devuelve nada, así que no alarga el turno; si la persona interrumpe la respuesta, `Stop` no corre y el mensaje siguiente solo usa sus propias palabras. Sirve cuando el tema lo nombró el agente y la persona contesta con una captura o un «sí».
 
 ## Tools quitados
 

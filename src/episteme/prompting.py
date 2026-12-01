@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -29,6 +30,9 @@ RECALL_RARE_SHARE = 4
 RECALL_SEARCH_LIMIT = 30
 RECALL_MIN_HIT_TERMS = 2  # terms a memory must hold, unless the message has few terms
 RECALL_FEW_TERMS = 3
+RECALL_FOREIGN_MAX = 2  # recalled memories of another project of the group, at most
+RECALL_AGAIN_AFTER = 10  # messages after which a recalled memory can be suggested again
+REPLY_TERMS = 20  # identifier words kept from the agent's last reply (Stop hook)
 
 WRITES: int = 0  # memories written in this process by agent calls (remember, revise); see server
 STATE_SAVES: int = 0  # session states saved in this process by agent calls; see server
@@ -44,6 +48,8 @@ class SessionState:
     state_baseline: int | None = None
     state_saved_at: int = 0
     state_nudged_at: int = 0
+    recalled: dict[str, int] = field(default_factory=dict)  # path -> message it was recalled at
+    reply_terms: list[str] = field(default_factory=list)  # from the last reply, for one recall
 
 
 _SESSIONS: dict[str, SessionState] = {}
@@ -227,6 +233,63 @@ def _recall_terms(prompt: str) -> list[str]:
     return terms[:RECALL_TERMS]
 
 
+# An e-mail, code in backticks, a path (with "/") or a dotted name (domain, file).
+_IDENTIFIER = re.compile(
+    r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+|`[^`\n]+`|[\w.~-]*/[\w./-]+|\w[\w-]*(?:\.\w[\w-]*)+"
+)
+_SENTENCE = re.compile(r"(?<=[.!?:])\s+|\n")
+_WORD = re.compile(r"\w+")
+
+
+def _capitalized(reply: str) -> list[tuple[int, str]]:
+    """Capitalized words of ``reply`` that do not open a sentence or a line, with their offset."""
+    found = []
+    start = 0
+    for sep in [*_SENTENCE.finditer(reply), None]:
+        end = sep.start() if sep else len(reply)
+        words = list(_WORD.finditer(reply, start, end))
+        found += [(w.start(), w.group()) for w in words[1:] if w.group()[0].isupper()]
+        start = sep.end() if sep else end
+    return found
+
+
+def _reply_terms(reply: str) -> list[str]:
+    """Words of the identifiers in the agent's reply: e-mails, paths, dotted names, code, names."""
+    if reply.strip() == "${last_assistant_message}":
+        return []
+    pieces = [(m.start(), m.group()) for m in _IDENTIFIER.finditer(reply)]
+    pieces += _capitalized(reply)
+    terms: list[str] = []
+    for _, piece in sorted(pieces):
+        for t in tokens(piece, min_len=RECALL_MIN_LEN):
+            if not _is_noise(t) and t not in terms:
+                terms.append(t)
+    return terms[:REPLY_TERMS]
+
+
+def keep_reply(st: SessionState, reply: str) -> None:
+    """Keep the identifiers of the agent's last reply for the next recall (Stop hook)."""
+    st.reply_terms = _reply_terms(reply)
+
+
+def _recall_scope(groups: tuple[tuple[str, ...], ...], project: str) -> list[str]:
+    """``project``, the other projects of its ``[recall] groups`` and ``_shared``."""
+    siblings: list[str] = []
+    for group in groups:
+        if project in group:
+            siblings += [p for p in group if p != project and p not in siblings]
+    return [project, *siblings, "_shared"]
+
+
+def _blocked(st: SessionState) -> set[str]:
+    """Delivered paths the recall cannot suggest yet: all but those recalled long enough ago."""
+    return {
+        p
+        for p in st.delivered
+        if p not in st.recalled or st.prompts - st.recalled[p] < RECALL_AGAIN_AFTER
+    }
+
+
 def _rare_terms(engine: Engine, terms: list[str], scope: list[str]) -> list[str]:
     """The ``terms`` that appear in few of the active memories of ``scope``."""
     marks = ", ".join("?" * len(scope))
@@ -294,7 +357,18 @@ def _rank_hits(engine: Engine, hits: list[Any], counted: list[str], seen: set[st
         if scored is not None:
             ranked.append(scored)
     ranked.sort(key=lambda x: x[:3])
-    return [x[3] for x in ranked[:RECALL_MAX]]
+    return [x[3] for x in ranked]
+
+
+def _pick(rows: list[Any], project: str) -> list[Any]:
+    """The first ``RECALL_MAX`` rows, with at most ``RECALL_FOREIGN_MAX`` of other projects."""
+    foreign = [r["path"] for r in rows if _is_foreign(r, project)][:RECALL_FOREIGN_MAX]
+    return [r for r in rows if not _is_foreign(r, project) or r["path"] in foreign][:RECALL_MAX]
+
+
+def _is_foreign(row: Any, project: str) -> bool:
+    """Whether the memory belongs to another project of the group (not ``_shared``)."""
+    return row["project"] not in (project, "_shared")
 
 
 def _search_memories(engine: Engine, counted: list[str], scope: list[str]) -> list[Any]:
@@ -314,28 +388,41 @@ def _search_memories(engine: Engine, counted: list[str], scope: list[str]) -> li
 def recall(
     engine: Engine, prompt: str, project: str, st: SessionState, skip: set[str]
 ) -> tuple[str, list[dict[str, Any]]]:
-    """Memories whose title, tags or keywords hold a rare word of the user's message."""
+    """Memories whose title, tags or keywords hold a rare word of the message or last reply."""
     terms = _recall_terms(prompt)
-    if not terms:
-        return "", []
-    scope = [project, "_shared"]
-    counted = _rare_terms(engine, terms, scope)
-    if not counted:
-        return "", []
-    hits = _search_memories(engine, counted, scope)
-    chosen = _rank_hits(engine, hits, counted, skip | st.delivered)
+    terms += [t for t in st.reply_terms if t not in terms]
+    st.reply_terms = []
+    chosen = _recall_rows(engine, terms[:RECALL_TERMS], project, skip | _blocked(st))
     if not chosen:
         return "", []
     st.delivered.update(r["path"] for r in chosen)
+    st.recalled.update({r["path"]: st.prompts for r in chosen})
     return _listing(
         "episteme · memorias que pueden venir al caso (ábrelas con read si aplican):",
         chosen,
         "recall",
         lambda r: (
-            f"- [{r['type']} p{r['priority']}] {clean_line(r['title'])} ({r['path']})"
-            f"{_description_tail(r)}"
+            f"- [{r['type']} p{r['priority']}{_project_tag(r, project)}] "
+            f"{clean_line(r['title'])} ({r['path']}){_description_tail(r)}"
         ),
     )
+
+
+def _recall_rows(engine: Engine, terms: list[str], project: str, seen: set[str]) -> list[Any]:
+    """The memories to recall for ``terms``, rare in the scope of the project's group."""
+    if not terms:
+        return []
+    scope = _recall_scope(engine.vault.config.recall.groups, project)
+    counted = _rare_terms(engine, terms, scope)
+    if not counted:
+        return []
+    hits = _search_memories(engine, counted, scope)
+    return _pick(_rank_hits(engine, hits, counted, seen), project)
+
+
+def _project_tag(row: Any, project: str) -> str:
+    """`` · <project>`` for a memory of another project of the group, else empty."""
+    return f" · {clean_line(row['project'])}" if _is_foreign(row, project) else ""
 
 
 def _nudge_due(st: SessionState) -> bool:

@@ -12,7 +12,7 @@ from episteme.errors import invalid
 from episteme.markdown import clip_at_newline
 
 CONTEXT_EVENTS = ("UserPromptSubmit", "SessionStart", "PreToolUse", "PostToolUse")
-SILENT_EVENTS = ("PreCompact", "PostCompact", "SessionEnd")
+SILENT_EVENTS = ("PreCompact", "PostCompact", "SessionEnd", "Stop")
 EVENTS = CONTEXT_EVENTS + SILENT_EVENTS
 NOTICE_EVENTS = ("SessionStart",)
 NOTICE_STYLE = "\x1b[1;32m"

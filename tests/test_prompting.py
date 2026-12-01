@@ -11,6 +11,7 @@ from conftest import mcp_client
 from episteme import memory, prompting
 from episteme.engine import Engine
 from episteme.prompting import SessionState
+from episteme.vault import Recall
 
 pytestmark = pytest.mark.anyio
 
@@ -105,6 +106,115 @@ def test_recall_no_repeat_skip_command_and_literal(engine: Engine) -> None:
     assert prompting.recall(engine, "${prompt}", "fabrik", SessionState(), set()) == ("", [])
 
 
+def _remember_in(engine: Engine, project: str, title: str) -> str:
+    res = memory.remember(engine, "decision", title, "Cuerpo sin relevancia.", project, force=True)
+    return res["path"]
+
+
+def _group(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(engine.vault.config, "recall", Recall(groups=(("fabrik", "hermano"),)))
+
+
+def test_recall_sibling_memory_named_when_grouped(
+    engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _group(engine, monkeypatch)
+    sibling = _remember_in(engine, "hermano", "Zorbflux dicta el formato")
+    outsider = _remember_in(engine, "ajeno", "Zorbflux en otro proyecto")
+
+    text, _ = prompting.recall(engine, "zorbflux", "fabrik", SessionState(), set())
+
+    assert sibling in text and "[decision p4 · hermano]" in text
+    assert outsider not in text
+
+
+def test_recall_sibling_memory_hidden_without_groups(engine: Engine) -> None:
+    _remember_in(engine, "hermano", "Zorbflux dicta el formato")
+
+    assert prompting.recall(engine, "zorbflux", "fabrik", SessionState(), set()) == ("", [])
+
+
+def test_recall_caps_foreign_memories_when_many_match(
+    engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _group(engine, monkeypatch)
+    for title in ("Alfazorb uno", "Alfazorb dos", "Betazorb uno", "Betazorb dos", "Gammazorb"):
+        _remember_in(engine, "hermano", title)
+    local = _remember(engine, "Gammazorb local")
+
+    _, entries = prompting.recall(
+        engine, "alfazorb betazorb gammazorb", "fabrik", SessionState(), set()
+    )
+
+    paths = [e["path"] for e in entries]
+    assert local in paths
+    assert len([p for p in paths if "/hermano/" in p]) == prompting.RECALL_FOREIGN_MAX
+
+
+def test_recall_scope_lists_siblings_once() -> None:
+    groups = (("a", "b"), ("c", "a", "b", "d"), ("x", "y"))
+
+    assert prompting._recall_scope(groups, "a") == ["a", "b", "c", "d", "_shared"]
+    assert prompting._recall_scope(groups, "z") == ["z", "_shared"]
+
+
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        ("Escribe a ana.perez@ejemplo.com hoy", {"perez", "ejemplo"}),
+        ("revisa src/zorbdir/config luego", {"zorbdir", "config"}),
+        ("el archivo zorbflux.toml dice", {"zorbflux", "toml"}),
+        ("usa `snarfel run` ya", {"snarfel", "run"}),
+        ("Zorbtest habló con Quuxman sobre eso", {"quuxman"}),
+    ],
+)
+def test_reply_terms_keep_identifiers(reply: str, expected: set[str]) -> None:
+    terms = prompting._reply_terms(reply)
+
+    assert expected <= set(terms)
+    assert "zorbtest" not in terms and "hablo" not in terms and "dice" not in terms
+
+
+@pytest.mark.parametrize("reply", ["${last_assistant_message}", "", "todo en minúscula aquí"])
+def test_reply_terms_empty_when_nothing_to_keep(reply: str) -> None:
+    assert prompting._reply_terms(reply) == []
+
+
+def test_reply_terms_cut_at_limit() -> None:
+    reply = " ".join(f"`zorb{chr(97 + i)}{chr(97 + i)}x`" for i in range(26))
+
+    assert len(prompting._reply_terms(reply)) == prompting.REPLY_TERMS
+
+
+def test_recall_uses_reply_terms_once_when_prompt_has_none(engine: Engine) -> None:
+    path = _remember(engine, "Zorbflux dicta el formato")
+    st = SessionState()
+    prompting.keep_reply(st, "Revisé `zorbflux.toml` y está bien.")
+
+    text, _ = prompting.recall(engine, "[Image #1]", "fabrik", st, set())
+
+    assert path in text
+    assert st.reply_terms == []
+
+
+def test_recall_repeats_after_ten_messages(engine: Engine) -> None:
+    path = _remember(engine, "Zorbflux dicta el formato")
+    st = SessionState(prompts=3)
+    assert path in prompting.recall(engine, "zorbflux", "fabrik", st, set())[0]
+
+    st.prompts = 3 + prompting.RECALL_AGAIN_AFTER - 1
+    assert prompting.recall(engine, "zorbflux", "fabrik", st, set()) == ("", [])
+    st.prompts = 3 + prompting.RECALL_AGAIN_AFTER
+    assert path in prompting.recall(engine, "zorbflux", "fabrik", st, set())[0]
+
+
+def test_recall_never_repeats_a_welcome_memory(engine: Engine) -> None:
+    path = _remember(engine, "Zorbflux dicta el formato")
+    st = SessionState(prompts=50, delivered={path})
+
+    assert prompting.recall(engine, "zorbflux", "fabrik", st, set()) == ("", [])
+
+
 def test_nudge() -> None:
     st = SessionState(baseline=prompting.WRITES)
     st.prompts = 7
@@ -151,3 +261,36 @@ async def test_integration_recall(vault: Path) -> None:
         assert [e["kind"] for e in r["entries"]] == ["recall"]
         again = await c.ok("context", mode="welcome", session="rec", prompt="sobre zorbflux")
         assert again["text"] == ""
+
+
+async def test_integration_stop_keeps_reply_for_next_recall(vault: Path) -> None:
+    async with mcp_client(vault, today="2026-10-22") as c:
+        await c.ok("context", mode="welcome", session="st")
+        made = await c.ok(
+            "remember", type="decision", title="Zorbflux dicta el formato", body="Sin más."
+        )
+
+        stop = await c.ok(
+            "context",
+            mode="welcome",
+            session="st",
+            hook_event="Stop",
+            prompt="Revisé `zorbflux.toml` y queda así.",
+        )
+        r = await c.ok("context", mode="welcome", session="st", prompt="[Image #1]")
+
+        assert stop == ""
+        assert made["path"] in r["text"]
+
+
+async def test_integration_stop_before_welcome_keeps_it(vault: Path) -> None:
+    async with mcp_client(vault, today="2026-10-22") as c:
+        stop = await c.ok(
+            "context", mode="welcome", session="early", hook_event="Stop", prompt="Hola."
+        )
+        raw = await c.ok(
+            "context", mode="welcome", session="early", hook_event="UserPromptSubmit", prompt="x"
+        )
+
+        assert stop == ""
+        assert "episteme · memoria de fabrik" in hook_text(raw)

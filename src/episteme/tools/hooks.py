@@ -41,7 +41,8 @@ _PromptArg = Annotated[
     str | None,
     Field(
         description="welcome, from the UserPromptSubmit hook: the user's message "
-        "(${prompt}); adds up to 5 memories that match its rare words."
+        "(${prompt}); adds up to 5 memories that match its rare words. From the Stop hook: "
+        "the agent's last reply (${last_assistant_message})."
     ),
 ]
 _BudgetArg = Annotated[
@@ -102,8 +103,12 @@ def _register_context(server: MCPServer, engine: Engine, store: maintenance.Stor
         The first welcome of a session also names, in one line, the newest active session
         state a previous session left in the worktree of project_dir, without loading it.
         With session, later calls add: overdue reminders every 10 messages; with
-        prompt, up to 5 memories whose title, tags or keywords hold a rare word of the message;
-        and a nudge to save when the session has written no memory.
+        prompt, up to 5 memories whose title, tags or keywords hold a rare word of the message
+        or of the identifiers of the agent's last reply, searched in the project, the projects
+        of its [recall] groups (at most 2 of those, named in their line) and _shared; a recalled
+        memory can come again after 10 messages; and a nudge to save when the session has
+        written no memory. On the Stop hook (prompt = the agent's last reply), it only keeps the
+        reply's identifiers for the next recall and returns nothing.
         task: decisions, constraints and lessons matching the task (Spanish and English stopwords
         ignored; with 3+ words a memory must hold 2 of them and score >= 25% of the best hit;
         constraints on files always enter; norms this session already got are left out), up to
@@ -280,10 +285,19 @@ def _turn(call: _Call, project: str) -> _Turn:
 
 
 def _welcome(call: _Call, prompt: str | None, source: str | None) -> str:
-    """Build the session welcome: norms, reminders, recalled memories and the trail.
+    """The welcome, or on the Stop hook only keep the reply's identifiers for the next recall.
 
     Call it inside engine.session().
     """
+    if call.hook_event != "Stop":
+        return _greet(call, prompt, source)
+    if call.session:
+        prompting.keep_reply(prompting.state(call.session), prompt or "")
+    return hookmode.render(call.hook_event, "")
+
+
+def _greet(call: _Call, prompt: str | None, source: str | None) -> str:
+    """Build the session welcome: norms, reminders, recalled memories and the trail."""
     engine, hook_event = call.engine, call.hook_event
     project = engine.need_project(call.project)
     call = replace(call, project=project)
