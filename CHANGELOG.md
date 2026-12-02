@@ -4,6 +4,8 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+## [0.25.0] - 2026-12-02
+
 ### Añadido
 
 - Tool `recall` (`action="list"|"add"|"remove"`): lista y cambia `[recall] groups` de `episteme.toml` sin editarlo a mano. Conserva el resto del archivo, con sus comentarios y su modo. El cambio vale en el acto en la sesión que lo hace y en las otras abiertas desde la siguiente. Pide permiso: `/episteme:setup` no lo pone en `allow`.
@@ -493,7 +495,8 @@ Sin tag propio: salió dentro de `v0.3.3`.
 - Tools `search`, `read` y `links`; `remember` y `revise` con validación del esquema; `review` y `context`; los tools para hooks.
 - `scripts/migrate_omega.py` para migrar un export de OMEGA.
 
-[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.24.0...HEAD
+[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.25.0...HEAD
+[0.25.0]: https://github.com/Bajmein/episteme/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/Bajmein/episteme/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/Bajmein/episteme/compare/v0.22.1...v0.23.0
 [0.22.1]: https://github.com/Bajmein/episteme/compare/v0.22.0...v0.22.1
