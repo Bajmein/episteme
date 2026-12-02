@@ -1,4 +1,4 @@
-"""The agy and Copilot CLI hook that calls episteme as a one-shot MCP client."""
+"""The hook that calls episteme as a one-shot MCP client and notifies a newer release."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,47 @@ ROOT = Path(__file__).parents[1]
 SCRIPT = ROOT / "plugin" / "hooks" / "episteme-hook.py"
 CONFIG = {"agy": ".agents/mcp_config.json", "copilot": ".github/mcp.json"}
 LONG_PROMPT = "how do we configure serena with ty in this project?"
+INSTALLED = json.loads((ROOT / "plugin" / ".claude-plugin" / "plugin.json").read_text("utf-8"))[
+    "version"
+]
+DEFAULT_HINT = "mira «Actualizar episteme» en /episteme:setup"
+NOTICE = f"episteme v9.0.0 disponible (tienes v{INSTALLED}): {DEFAULT_HINT}"
+
+
+@pytest.fixture(autouse=True)
+def _no_network(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """No test reaches GitHub or the real cache: a missing repo and a cache in tmp_path."""
+    monkeypatch.setenv("EPISTEME_UPDATE_REPO", str(tmp_path / "missing-repo"))
+    monkeypatch.setenv("EPISTEME_UPDATE_CACHE", str(tmp_path / "cache"))
+    for name in ("EPISTEME_UPDATE_HINT", "NO_COLOR"):
+        monkeypatch.delenv(name, raising=False)
+    return tmp_path / "cache"
+
+
+def _git(cwd: Path, *args: str) -> None:
+    subprocess.run(  # nosec B603 B607: git from PATH, fixed arguments
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+        cwd=cwd,
+        check=True,
+        capture_output=True,
+    )
+
+
+@pytest.fixture
+def tags(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Point the hook at a local repo with the given tags."""
+
+    def make(*names: str) -> Path:
+        repo = tmp_path / "tags"
+        repo.mkdir()
+        _git(repo, "init", "-q")
+        _git(repo, "commit", "-q", "--allow-empty", "-m", "release")
+        for name in names:
+            _git(repo, "tag", name)
+        monkeypatch.setenv("EPISTEME_UPDATE_REPO", str(repo))
+        return repo
+
+    return make
 
 
 def _project(tmp_path: Path, vault: Path, client: str) -> Path:
@@ -29,12 +71,15 @@ def _project(tmp_path: Path, vault: Path, client: str) -> Path:
     return project
 
 
-def _run(client: str, event: str, payload: dict, project: Path) -> dict:
-    env = {**os.environ, "EPISTEME_TODAY": TODAY, "COPILOT_PROJECT_DIR": str(project)}
-    if client == "agy":
-        env.pop("COPILOT_PROJECT_DIR")
+def _run_raw(
+    client: str, event: str, payload: dict, project: Path | None, launcher: list[str] | None = None
+) -> str:
+    env = {**os.environ, "EPISTEME_TODAY": TODAY}
+    if client == "copilot" and project:
+        env["COPILOT_PROJECT_DIR"] = str(project)
+    command = [sys.executable, "-I", str(SCRIPT), "--client", client, "--event", event]
     result = subprocess.run(  # nosec B603: fixed interpreter and script
-        [sys.executable, "-I", str(SCRIPT), "--client", client, "--event", event],
+        [*launcher, repr(command)] if launcher else command,
         input=json.dumps(payload),
         capture_output=True,
         text=True,
@@ -42,7 +87,11 @@ def _run(client: str, event: str, payload: dict, project: Path) -> dict:
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    return json.loads(result.stdout)
+    return result.stdout
+
+
+def _run(client: str, event: str, payload: dict, project: Path | None) -> dict:
+    return json.loads(_run_raw(client, event, payload, project))
 
 
 def _agy(project: Path, **fields: object) -> dict:
@@ -128,3 +177,142 @@ def test_missing_or_broken_config_returns_an_empty_object(
     out = _run("copilot", "sessionStart", _copilot(project), project)
 
     assert out == {}
+
+
+def test_claude_session_start_shows_a_newer_release_in_green(tags) -> None:
+    tags("v0.1.0", "v9.0.0")
+
+    out = _run("claude", "SessionStart", {}, None)
+
+    assert out == {"systemMessage": f"\x1b[1;32m{NOTICE}\x1b[0m"}
+
+
+def test_claude_notice_is_plain_with_no_color_and_takes_the_hint_from_the_env(
+    tags, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tags("v9.0.0")
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.setenv("EPISTEME_UPDATE_HINT", "mise run update")
+
+    out = _run("claude", "SessionStart", {}, None)
+
+    notice = f"episteme v9.0.0 disponible (tienes v{INSTALLED}): mise run update"
+    assert out == {"systemMessage": notice}
+
+
+@pytest.mark.parametrize("names", [(f"v{INSTALLED}",), ("v0.1.0",), ("vnext",), ()])
+def test_claude_stays_silent_when_up_to_date_or_the_tag_is_unreadable(tags, names) -> None:
+    tags(*names)
+
+    assert _run("claude", "SessionStart", {}, None) == {}
+
+
+def test_claude_stays_silent_and_caches_the_failure_when_the_repo_is_unreachable(
+    _no_network: Path,
+) -> None:
+    out = _run("claude", "SessionStart", {}, None)
+
+    assert out == {}
+    assert json.loads((_no_network / "update.json").read_text("utf-8"))["latest"] is None
+
+
+def test_a_fresh_cache_answers_without_asking_the_repo(_no_network: Path) -> None:
+    _no_network.mkdir()
+    cache = {"checked": time.time(), "latest": "v9.0.0"}
+    (_no_network / "update.json").write_text(json.dumps(cache), encoding="utf-8")
+
+    out = _run("claude", "SessionStart", {}, None)
+
+    assert NOTICE in out["systemMessage"]
+
+
+def test_a_stale_cache_asks_the_repo_again(tags, _no_network: Path) -> None:
+    tags("v9.0.0")
+    _no_network.mkdir()
+    cache = {"checked": time.time() - 2 * 86400, "latest": None}
+    (_no_network / "update.json").write_text(json.dumps(cache), encoding="utf-8")
+
+    out = _run("claude", "SessionStart", {}, None)
+
+    assert NOTICE in out["systemMessage"]
+    assert json.loads((_no_network / "update.json").read_text("utf-8"))["latest"] == "v9.0.0"
+
+
+def test_copilot_prints_a_progress_line_before_the_welcome(
+    tmp_path: Path, vault: Path, tags
+) -> None:
+    project = _project(tmp_path, vault, "copilot")
+    tags("v9.0.0")
+
+    first, second = _run_raw("copilot", "sessionStart", _copilot(project), project).splitlines()
+
+    progress = json.loads(first)
+    assert progress["type"] == "progress"
+    assert progress["message"].startswith("episteme v9.0.0 disponible (tienes v")
+    assert json.loads(second)["additionalContext"].startswith("episteme · welcome\n")
+
+
+def test_copilot_task_context_carries_no_notice(tmp_path: Path, vault: Path, tags) -> None:
+    project = _project(tmp_path, vault, "copilot")
+    tags("v9.0.0")
+
+    raw = _run_raw("copilot", "userPromptSubmitted", _copilot(project, prompt=LONG_PROMPT), project)
+
+    assert len(raw.splitlines()) == 1
+
+
+def _fake_agy(tmp_path: Path, *flags: str) -> list[str]:
+    """A parent process named agy, with agy's flags, that runs the hook as its child."""
+    agy = tmp_path / "bin" / "agy"
+    agy.parent.mkdir()
+    agy.symlink_to(sys.executable)
+    code = (
+        "import ast, subprocess, sys;"
+        "sys.exit(subprocess.run(ast.literal_eval(sys.argv[-1])).returncode)"
+    )
+    return [str(agy), "-I", "-c", code, *flags]
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
+@pytest.mark.parametrize(
+    ("flags", "shown"), [((), True), (("-p", "hola"), False), (("--print=hola",), False)]
+)
+def test_agy_shows_the_notice_as_an_error_step_only_when_interactive(
+    tmp_path: Path, vault: Path, tags, flags: tuple[str, ...], shown: bool
+) -> None:
+    project = _project(tmp_path, vault, "agy")
+    tags("v9.0.0")
+
+    raw = _run_raw("agy", "SessionStart", _agy(project), project, _fake_agy(tmp_path, *flags))
+
+    steps = json.loads(raw)["injectSteps"]
+    assert steps[0]["systemMessage"]["systemMessage"].startswith("episteme · welcome\n")
+    errors = [s["errorMessage"]["userMessage"] for s in steps if "errorMessage" in s]
+    assert errors == ([errors[0]] if shown else [])
+    assert not shown or errors[0].startswith("episteme v9.0.0 disponible")
+
+
+def test_agy_without_an_agy_parent_gets_no_notice(tmp_path: Path, vault: Path, tags) -> None:
+    project = _project(tmp_path, vault, "agy")
+    tags("v9.0.0")
+
+    out = _run("agy", "SessionStart", _agy(project), project)
+
+    assert [list(step) for step in out["injectSteps"]] == [["systemMessage"]]
+
+
+def test_an_unreachable_repo_leaves_the_welcome_untouched(tmp_path: Path, vault: Path) -> None:
+    project = _project(tmp_path, vault, "copilot")
+
+    raw = _run_raw("copilot", "sessionStart", _copilot(project), project)
+
+    assert json.loads(raw)["additionalContext"].startswith("episteme · welcome\n")
+
+
+def test_plugin_registers_the_notice_hook_on_startup() -> None:
+    hooks = json.loads((ROOT / "plugin" / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+
+    (entry,) = [e for e in hooks["hooks"]["SessionStart"] if e["matcher"] == "startup"]
+    (hook,) = entry["hooks"]
+    assert hook["type"] == "command" and "asyncRewake" not in hook
+    assert '"${CLAUDE_PLUGIN_ROOT}/hooks/episteme-hook.py" --client claude' in hook["command"]

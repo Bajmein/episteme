@@ -79,6 +79,8 @@ Los mismos comandos sirven en PowerShell. Después, reinicia Claude Code.
 
 El plugin sigue a la versión del release y el servidor al tag fijado en cada proyecto: si actualizas uno, actualiza el otro (ver «Actualizar episteme» en `/episteme:setup`). Al pasar de una versión anterior a 0.20.0, vuelve a correr `/episteme:setup` en cada proyecto: los hooks llaman ahora a `context` con `mode`, y la skill quita del `allow` los tools que ya no existen (`surface`, `constraints`, `links` y `docs_status`). Al pasar de una versión anterior a 0.24.0, vuelve a correrlo para añadir el hook `Stop`: el recall del mensaje siguiente usa lo que nombró el agente en su respuesta.
 
+Al abrir una sesión, el plugin avisa en verde si hay una versión nueva (`episteme vA.B.C disponible (tienes vX.Y.Z): …`); agy y Copilot CLI avisan igual con su copia del hook. Al verlo, actualiza el servidor y el plugin como en «Actualizar episteme». Si actualizas de otra forma (por ejemplo, con una tarea de mise), pon el comando en la variable de entorno `EPISTEME_UPDATE_HINT` y el aviso lo mostrará en vez de la pista por defecto. Detalle en [Aviso de versión nueva](hooks.md#aviso-de-versión-nueva).
+
 Para desarrollar las skills desde un clone, `claude --plugin-dir plugin` en la raíz carga los archivos en su sitio para esa sesión (los cambios valen con `/reload-plugins`). También se puede instalar desde el clone (`claude plugin marketplace add ./` y el `install`), pero Claude Code copia el plugin a su caché: los cambios llegan solo al subir `version` y hacer `claude plugin update episteme@episteme`.
 
 ### `/episteme:setup`

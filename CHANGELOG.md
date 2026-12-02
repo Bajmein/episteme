@@ -4,6 +4,10 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+### Añadido
+
+- Aviso de versión nueva al abrir una sesión, en Claude Code, agy y Copilot CLI (#120). `plugin/hooks/episteme-hook.py` compara la versión instalada con el último tag `v*` del repo (`git ls-remote` por https y luego por ssh, con la respuesta guardada un día en `~/.cache/episteme/update.json`) y, si hay una más nueva, lo muestra a la persona: en verde en Claude Code (hook nuevo `SessionStart` `startup` del plugin, `--client claude`), como línea `progress` en Copilot CLI y como `errorMessage` en agy, solo en interactivo. La pista que sigue al aviso sale de `EPISTEME_UPDATE_HINT`. agy y Copilot CLI lo reciben al volver a correr `/episteme:agy` o `/episteme:copilot`.
+
 ## [0.27.0] - 2026-12-02
 
 ### Añadido
