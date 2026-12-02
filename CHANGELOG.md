@@ -4,6 +4,8 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+## [0.29.0] - 2026-12-02
+
 ### Añadido
 
 - La config de episteme de cada proyecto se pone al día sola con el plugin instalado (#126). `plugin/hooks/episteme-sync.py` refresca las copias de `episteme-hook.py` de agy y Copilot CLI, `.agents/hooks.json`, los `eager` de `.agents/mcp_config.json`, `.github/hooks/episteme.json` y la regla de Copilot, y añade a `.claude/settings*.json` los hooks y permisos de `/episteme:setup` que falten (sin tocar matchers, con respaldo `.bak-episteme-v<versión>`). Corre al abrir Claude Code en el proyecto (hook `SessionStart` `startup` del plugin, que lo dice en verde) y a mano con `uv run --script <plugin>/hooks/episteme-sync.py --root <carpeta> --global`, que además reinstala el plugin de agy si quedó atrás y actualiza el de Copilot CLI. `--check` solo informa.
@@ -535,7 +537,8 @@ Sin tag propio: salió dentro de `v0.3.3`.
 - Tools `search`, `read` y `links`; `remember` y `revise` con validación del esquema; `review` y `context`; los tools para hooks.
 - `scripts/migrate_omega.py` para migrar un export de OMEGA.
 
-[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.28.0...HEAD
+[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.29.0...HEAD
+[0.29.0]: https://github.com/Bajmein/episteme/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/Bajmein/episteme/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/Bajmein/episteme/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/Bajmein/episteme/compare/v0.25.0...v0.26.0
