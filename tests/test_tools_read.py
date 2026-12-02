@@ -20,6 +20,7 @@ TOOLS = {
     "docs",
     "session",
     "plan",
+    "recall",
 }
 DOCS_TOOLS = {"docs"}  # registered only with a mode = "docs" zone
 

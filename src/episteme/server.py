@@ -17,7 +17,7 @@ from episteme import session as sessions
 from episteme.activity import Activity
 from episteme.engine import Engine
 from episteme.errors import INVALID_ARGUMENT, EpistemeError
-from episteme.tools import docs, hooks, memories, plans, reading
+from episteme.tools import docs, hooks, memories, plans, reading, recall
 from episteme.tools import session as session_tool
 from episteme.tools.args import CLIENT
 
@@ -265,4 +265,5 @@ def build_server(vault: Path, project: str | None = None) -> MCPServer:
         docs.register(server, engine)
     session_tool.register(server, engine)
     plans.register(server, engine)
+    recall.register(server, engine)
     return server

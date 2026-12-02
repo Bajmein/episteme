@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+import stat
 import sys
 import tempfile
 import time
 import tomllib
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 from typing import IO
+
+import tomlkit
 
 from episteme.errors import (
     OUTSIDE_VAULT,
@@ -49,7 +52,7 @@ SESSION_KEYS = (
     "nudge_every",
 )
 PLAN_KEYS = ("archive_days",)
-RECALL_KEYS = ("groups", "ignore")
+RECALL_KEYS = ("groups", "ignore", "private")
 
 
 @dataclass
@@ -97,6 +100,7 @@ class Plans:
 class Recall:
     groups: tuple[tuple[str, ...], ...] = ()
     ignore: frozenset[str] = frozenset()
+    private: frozenset[str] = frozenset()
 
 
 @dataclass
@@ -213,15 +217,45 @@ def _group_names(group: list) -> tuple[str, ...]:
     return tuple(group)
 
 
+def _recall_private(value: object) -> frozenset[str]:
+    """``[recall] private``: projects no group may contain, or raise StartupError."""
+    if not isinstance(value, list) or not all(map(_is_name, value)):
+        raise StartupError("[recall] private must be a list of projects.")
+    return frozenset(value)
+
+
 def _load_recall(data: dict) -> Recall:
     table = _table(data, "recall", RECALL_KEYS)
     groups = table.get("groups", [])
     if not isinstance(groups, list):
         raise StartupError("[recall] groups must be a list of lists of projects.")
+    parsed = tuple(_recall_group(g) for g in groups)
+    private = _recall_private(table.get("private", []))
+    clash = next((p for group in parsed for p in group if p in private), None)
+    if clash is not None:
+        raise StartupError(
+            f'[recall] groups: "{clash}" is in private; remove it from the group or from private.'
+        )
     return Recall(
-        groups=tuple(_recall_group(g) for g in groups),
+        groups=parsed,
         ignore=_recall_ignore(table.get("ignore", [])),
+        private=private,
     )
+
+
+def _with_recall_groups(text: str, groups: list[list[str]]) -> str:
+    """``text`` (episteme.toml) with ``[recall] groups`` set; no groups drops the key."""
+    doc = tomlkit.parse(text)
+    recall = doc.get("recall")
+    if recall is None:
+        if not groups:
+            return text
+        recall = doc["recall"] = tomlkit.table()
+    if groups:
+        recall["groups"] = groups
+    elif "groups" in recall:
+        del recall["groups"]
+    return tomlkit.dumps(doc)
 
 
 def _backup_dir(raw: str) -> Path:
@@ -581,6 +615,25 @@ class Vault:
                 os.unlink(tmp)
             raise
         return path
+
+    def set_recall_groups(self, groups: list[list[str]]) -> Recall:
+        """Write ``[recall] groups`` to episteme.toml, keeping the rest of the file as it is.
+
+        The new text goes through the startup parser before it is written, and the
+        config of this process is updated; other processes see it from their next start.
+        """
+        path = self.root / CONFIG_FILE
+        with self.write_lock():
+            text = _with_recall_groups(path.read_text(encoding="utf-8"), groups)
+            try:
+                recall = _load_recall(tomllib.loads(text))
+            except StartupError as exc:
+                raise invalid(f"{exc} Change the groups and try again.") from exc
+            mode = stat.S_IMODE(os.stat(path).st_mode)
+            self.write_atomic(CONFIG_FILE, text)
+            os.chmod(path, mode)
+        self.config = replace(self.config, recall=recall)
+        return recall
 
     def create_exclusive(self, rel: str, text: str) -> bool:
         """Create ``rel`` only if it does not exist yet; False if it already does."""
