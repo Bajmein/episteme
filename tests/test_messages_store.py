@@ -5,11 +5,20 @@ from __future__ import annotations
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from episteme.errors import INVALID_ARGUMENT, NOT_FOUND, EpistemeError
-from episteme.messages import MAX_BODY, MAX_SENDS, Identity, Store, parse_address
+from episteme.messages import (
+    MAX_BODY,
+    MAX_REMINDERS,
+    MAX_SENDS,
+    Identity,
+    Route,
+    Store,
+    parse_address,
+)
 from episteme.vault import Messages
 
 
@@ -19,6 +28,10 @@ def _store(tmp_path: Path, **config: object) -> Store:
 
 def _who(account: str, session: str = "s1", project: str = "episteme", **extra: bool) -> Identity:
     return Identity("claude", account, session, project, **extra)
+
+
+def _send(store: Store, who: Identity, body: str, **route: Any) -> dict[str, Any]:
+    return store.send(who, body, Route(**route))
 
 
 def _hours_ago(hours: float) -> str:
@@ -52,11 +65,11 @@ def test_urgent_message_travels_from_a_to_b_and_back(
 ) -> None:
     store, a, b = pair
 
-    sent = store.send(a, "check the lockfile", to=_address(store, b), urgent=True)
+    sent = _send(store, a, "check the lockfile", to=_address(store, b), urgent=True)
     notice = store.notify(b)
     again = store.notify(b)
     inbox = store.inbox(b)
-    reply = store.send(b, "done, it was stale", reply_to=sent["id"])
+    reply = _send(store, b, "done, it was stale", reply_to=sent["id"])
     reply_inbox = store.inbox(a)
     listing = store.sent(a)
 
@@ -138,10 +151,10 @@ def test_isolated_client_only_talks_to_itself_in_both_directions(tmp_path: Path)
 
     outwards = pytest.raises(EpistemeError)
     with outwards as out:
-        store.send(work1, "hi", to=store.touch(proton))
+        _send(store, work1, "hi", to=store.touch(proton))
     with pytest.raises(EpistemeError) as into:
-        store.send(proton, "hi", to=store.touch(work1))
-    ok = store.send(work1, "hi", to=store.touch(work2))
+        _send(store, proton, "hi", to=store.touch(work1))
+    ok = _send(store, work1, "hi", to=store.touch(work2))
 
     assert _code(out) == INVALID_ARGUMENT
     assert _code(into) == INVALID_ARGUMENT
@@ -158,7 +171,7 @@ def test_projects_filter_limits_destinations(tmp_path: Path) -> None:
     store.touch(elsewhere)
 
     with pytest.raises(EpistemeError) as exc:
-        store.send(a, "hi", to=store.touch(elsewhere))
+        _send(store, a, "hi", to=store.touch(elsewhere))
     assert _code(exc) == INVALID_ARGUMENT
     assert store.who(a) == []
 
@@ -171,7 +184,7 @@ def test_group_fans_out_skipping_sender_ephemeral_and_other_projects(tmp_path: P
     for who in (a, b, c, ephemeral, other_project):
         store.touch(who)
 
-    sent = store.send(a, "heads up", to="project:episteme")
+    sent = _send(store, a, "heads up", to="project:episteme")
 
     assert sorted(sent["recipients"]) == sorted([store.touch(b), store.touch(c)])
     assert store.notify(b) is not None
@@ -184,7 +197,7 @@ def test_group_with_nobody_to_reach_is_invalid(pair: tuple[Store, Identity, Iden
     store, a, _ = pair
 
     with pytest.raises(EpistemeError) as exc:
-        store.send(a, "anyone?", to="project:nowhere")
+        _send(store, a, "anyone?", to="project:nowhere")
 
     assert _code(exc) == INVALID_ARGUMENT
 
@@ -195,9 +208,9 @@ def test_unknown_address_and_unknown_reply_are_not_found(
     store, a, _ = pair
 
     with pytest.raises(EpistemeError) as unknown:
-        store.send(a, "hi", to="agy.episteme.ffff")
+        _send(store, a, "hi", to="agy.episteme.ffff")
     with pytest.raises(EpistemeError) as reply:
-        store.send(a, "hi", reply_to=999)
+        _send(store, a, "hi", reply_to=999)
 
     assert _code(unknown) == NOT_FOUND
     assert _code(reply) == NOT_FOUND
@@ -207,16 +220,16 @@ def test_send_needs_exactly_one_target(pair: tuple[Store, Identity, Identity]) -
     store, a, b = pair
 
     with pytest.raises(EpistemeError, match="exactly one"):
-        store.send(a, "hi")
+        _send(store, a, "hi")
     with pytest.raises(EpistemeError, match="exactly one"):
-        store.send(a, "hi", to=store.touch(b), reply_to=1)
+        _send(store, a, "hi", to=store.touch(b), reply_to=1)
 
 
 def test_cannot_send_to_yourself(pair: tuple[Store, Identity, Identity]) -> None:
     store, a, _ = pair
 
     with pytest.raises(EpistemeError, match="yourself"):
-        store.send(a, "hi", to=store.touch(a))
+        _send(store, a, "hi", to=store.touch(a))
 
 
 def test_eleventh_send_since_the_last_human_prompt_is_refused(
@@ -224,12 +237,12 @@ def test_eleventh_send_since_the_last_human_prompt_is_refused(
 ) -> None:
     store, a, b = pair
     for _ in range(MAX_SENDS):
-        store.send(a, "ping", to=store.touch(b))
+        _send(store, a, "ping", to=store.touch(b))
 
     with pytest.raises(EpistemeError, match="budget for this turn spent"):
-        store.send(a, "ping", to=store.touch(b))
+        _send(store, a, "ping", to=store.touch(b))
     store.reset_budget(a)
-    store.send(a, "ping", to=store.touch(b))
+    _send(store, a, "ping", to=store.touch(b))
 
     assert len(store.inbox(b)) == MAX_SENDS + 1
 
@@ -252,7 +265,7 @@ def test_bad_bodies_are_refused(pair: tuple[Store, Identity, Identity], body: st
     store, a, b = pair
 
     with pytest.raises(EpistemeError) as exc:
-        store.send(a, body, to=store.touch(b))
+        _send(store, a, body, to=store.touch(b))
 
     assert _code(exc) == INVALID_ARGUMENT
     assert store.inbox(b) == []
@@ -261,7 +274,7 @@ def test_bad_bodies_are_refused(pair: tuple[Store, Identity, Identity], body: st
 def test_body_at_the_limit_is_accepted(pair: tuple[Store, Identity, Identity]) -> None:
     store, a, b = pair
 
-    store.send(a, "x" * MAX_BODY, to=store.touch(b))
+    _send(store, a, "x" * MAX_BODY, to=store.touch(b))
 
     assert len(store.inbox(b)[0]["body"]) == MAX_BODY
 
@@ -270,7 +283,7 @@ def test_unread_delivery_expires_and_sender_sees_it(tmp_path: Path) -> None:
     store = _store(tmp_path, expire_hours=2)
     a, b = _who("proton", "sa"), _who("gmail", "sb")
     store.touch(a)
-    sent = store.send(a, "old news", to=store.touch(b))
+    sent = _send(store, a, "old news", to=store.touch(b))
     with _db(store) as conn:
         conn.execute("update messages set created = ?", (_hours_ago(3),))
 
@@ -287,7 +300,7 @@ def test_read_delivery_does_not_expire(tmp_path: Path) -> None:
     store = _store(tmp_path, expire_hours=2)
     a, b = _who("proton", "sa"), _who("gmail", "sb")
     store.touch(a)
-    store.send(a, "read me", to=store.touch(b))
+    _send(store, a, "read me", to=store.touch(b))
     store.inbox(b)
     with _db(store) as conn:
         conn.execute("update messages set created = ?", (_hours_ago(3),))
@@ -314,8 +327,8 @@ def test_inbox_puts_urgent_first_and_done_marks_them(
     pair: tuple[Store, Identity, Identity],
 ) -> None:
     store, a, b = pair
-    first = store.send(a, "later", to=store.touch(b))
-    second = store.send(a, "now", to=store.touch(b), urgent=True)
+    first = _send(store, a, "later", to=store.touch(b))
+    second = _send(store, a, "now", to=store.touch(b), urgent=True)
 
     inbox = store.inbox(b)
     changed = store.done(b, [first["id"], second["id"], 999])
@@ -327,20 +340,33 @@ def test_inbox_puts_urgent_first_and_done_marks_them(
     assert [d["state"] for d in store.sent(a)[0]["deliveries"]] == ["done"]
 
 
-def test_open_urgent_counts_notified_and_read_until_done(
+def test_remind_touches_open_urgent_deliveries_at_most_twice(
     pair: tuple[Store, Identity, Identity],
 ) -> None:
     store, a, b = pair
-    sent = store.send(a, "now", to=store.touch(b), urgent=True)
+    sent = _send(store, a, "now", to=store.touch(b), urgent=True)
+    _send(store, a, "later", to=store.touch(b))
 
-    pending = store.open_urgent(b)
+    before_notice = store.remind(b)
     store.notify(b)
-    notified = store.open_urgent(b)
-    store.inbox(b)
-    read = store.open_urgent(b)
+    counts = [store.remind(b) for _ in range(MAX_REMINDERS + 1)]
     store.done(b, [sent["id"]])
 
-    assert (pending, notified, read, store.open_urgent(b)) == (0, 1, 1, 0)
+    assert before_notice == 0
+    assert counts == [1, 1, 0]
+    assert store.remind(b) == 0
+
+
+def test_expired_urgent_delivery_is_not_reminded(tmp_path: Path) -> None:
+    store = _store(tmp_path, expire_hours=2)
+    a, b = _who("proton", "sa"), _who("gmail", "sb")
+    store.touch(a)
+    _send(store, a, "now", to=store.touch(b), urgent=True)
+    store.inbox(b)
+    with _db(store) as conn:
+        conn.execute("update messages set created = ?", (_hours_ago(3),))
+
+    assert store.remind(b) == 0
 
 
 def test_two_stores_on_one_vault_share_messages(tmp_path: Path) -> None:
@@ -349,7 +375,7 @@ def test_two_stores_on_one_vault_share_messages(tmp_path: Path) -> None:
     first.touch(a)
     second.touch(b)
 
-    first.send(a, "across processes", to=second.touch(b))
+    _send(first, a, "across processes", to=second.touch(b))
 
     assert second.inbox(b)[0]["body"] == "across processes"
 
@@ -370,7 +396,7 @@ def test_old_rows_are_pruned_once_per_process(tmp_path: Path) -> None:
     store = _store(tmp_path)
     a, b = _who("proton", "sa"), _who("gmail", "sb")
     store.touch(a)
-    store.send(a, "ancient", to=store.touch(b))
+    _send(store, a, "ancient", to=store.touch(b))
     store.close()
     old = _hours_ago(24 * 91)
     with _db(store) as conn:
@@ -401,25 +427,13 @@ def test_address_stays_when_the_session_changes_project(
     pair: tuple[Store, Identity, Identity],
 ) -> None:
     store, a, b = pair
-    sent = store.send(a, "before", to=store.touch(b))
+    sent = _send(store, a, "before", to=store.touch(b))
     moved = Identity(a.client, a.account, a.session_id, "other")
 
     address = store.touch(moved)
 
     assert address == store.touch(a)
     assert [m["id"] for m in store.sent(moved)] == [sent["id"]]
-
-
-def test_expired_urgent_delivery_is_no_longer_open(tmp_path: Path) -> None:
-    store = _store(tmp_path, expire_hours=2)
-    a, b = _who("proton", "sa"), _who("gmail", "sb")
-    store.touch(a)
-    store.send(a, "now", to=store.touch(b), urgent=True)
-    store.inbox(b)
-    with _db(store) as conn:
-        conn.execute("update messages set created = ?", (_hours_ago(3),))
-
-    assert store.open_urgent(b) == 0
 
 
 def test_pipe_in_the_session_id_is_refused(tmp_path: Path) -> None:

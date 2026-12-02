@@ -38,6 +38,7 @@ RETENTION_DAYS = 90
 CONNECT_TIMEOUT_S = 5.0
 BUSY_TIMEOUT_MS = 5000
 MAX_BODY = 4000
+MAX_REMINDERS = 2  # Stop reminders per urgent delivery
 MAX_SENDS = 10  # sends allowed since the last human prompt
 MIN_ID_LENGTH = 4
 MAX_LISTED = 50
@@ -59,7 +60,8 @@ _MIGRATIONS = (
     );
     create table if not exists deliveries (
         message_id int, session_key text, state text, notified_at text, read_at text,
-        done_at text, primary key (message_id, session_key)
+        done_at text, reminders int default 0,
+        primary key (message_id, session_key)
     );
     create index if not exists deliveries_session on deliveries(session_key, state);
     create table if not exists waiters (session_key text primary key, token text, started text);
@@ -67,6 +69,12 @@ _MIGRATIONS = (
         session_key text primary key, sends int default 0, agent_turns int default 0
     );
     """,
+)
+
+_ORPHANS = (
+    "delete from deliveries where session_key not in (select key from sessions)",
+    "delete from budget where session_key not in (select key from sessions)",
+    "delete from waiters where session_key not in (select key from sessions)",
 )
 
 _DELIVERY_SELECT = (
@@ -93,6 +101,14 @@ class Notice(NamedTuple):
     senders: tuple[str, ...]
 
 
+class Route(NamedTuple):
+    """Where a message goes: exactly one of ``to`` and ``reply_to``."""
+
+    to: str | None = None
+    reply_to: int | None = None
+    urgent: bool = False
+
+
 @dataclass(frozen=True)
 class Identity:
     """The calling session. ``account`` is only for ``claude`` (``default`` without one)."""
@@ -116,6 +132,12 @@ def _prefix(client: str, account: str) -> str:
     return f"claude-{account}" if client == "claude" else client
 
 
+def _valid_prefix(prefix: str) -> bool:
+    return prefix in ("agy", "copilot") or (
+        prefix.startswith("claude-") and len(prefix) > len("claude-")
+    )
+
+
 def parse_address(text: str) -> Address:
     """Split ``<prefix>.<project>.<id>`` from both ends (the project may contain dots).
 
@@ -123,10 +145,7 @@ def parse_address(text: str) -> Address:
     """
     prefix, _, rest = text.strip().partition(".")
     project, _, ident = rest.rpartition(".")
-    valid_prefix = prefix in ("agy", "copilot") or (
-        prefix.startswith("claude-") and len(prefix) > len("claude-")
-    )
-    if not (valid_prefix and project and ident):
+    if not (_valid_prefix(prefix) and project and ident):
         raise invalid(
             f"address {text!r} is not <client>.<project>.<id>. "
             "Use an address from messages(action='who')."
@@ -200,10 +219,9 @@ class Store:
         def work() -> None:
             conn.execute("delete from messages where created < ?", (cutoff,))
             conn.execute("delete from sessions where last_seen < ?", (cutoff,))
-            gone = "not in (select key from sessions)"
             conn.execute("delete from deliveries where message_id not in (select id from messages)")
-            for table in ("deliveries", "budget", "waiters"):
-                conn.execute(f"delete from {table} where session_key {gone}")  # nosec B608: table names come from this tuple
+            for sql in _ORPHANS:
+                conn.execute(sql)
 
         Index._in_transaction(conn, work)
         self._pruned = True
@@ -251,16 +269,11 @@ class Store:
 
     # -- send ---------------------------------------------------------------------------
 
-    def send(
-        self,
-        sender: Identity,
-        body: str,
-        *,
-        to: str | None = None,
-        reply_to: int | None = None,
-        urgent: bool = False,
-    ) -> dict[str, Any]:
-        """Queue ``body`` for ``to`` (an address or ``project:<p>``) or as a reply.
+    def send(self, sender: Identity, body: str, route: Route) -> dict[str, Any]:
+        """Queue ``body`` for ``route.to`` (an address or ``project:<p>``) or as a reply.
+
+        An address of a registered session is queued even if that session is idle (the
+        delivery expires after ``expire_hours``); an address never seen is ``not_found``.
 
         ``reply_to`` is a message id delivered to ``sender``: the reply goes to that
         message's sender in the same thread, and the original is marked ``done``.
@@ -270,6 +283,7 @@ class Store:
         ``projects``, or more than ``MAX_SENDS`` sends since the last human prompt;
         ``not_found`` for an unknown address or message id.
         """
+        to, reply_to, urgent = route
         _check_body(body)
         if (to is None) == (reply_to is None):
             raise invalid("send needs exactly one of to and reply_to. Pass one of them.")
@@ -319,6 +333,11 @@ class Store:
             if not recipients:
                 raise invalid(f"no session to reach with {target!r}. Check messages(action='who').")
             return recipients
+        return [self._resolve_address(conn, sender, target)]
+
+    def _resolve_address(
+        self, conn: sqlite3.Connection, sender: Identity, target: str
+    ) -> tuple[str, str]:
         parse_address(target)
         row = conn.execute(
             "select key, client, account, project from sessions where address = ?", (target,)
@@ -335,7 +354,7 @@ class Store:
                 f"{target!r} is outside this vault's messaging scope "
                 "([messages] projects/isolated). Pick another address."
             )
-        return [(key, target)]
+        return key, target
 
     def _group(
         self, conn: sqlite3.Connection, sender: Identity, project: str, now: datetime
@@ -419,18 +438,22 @@ class Store:
         """Mark ``ids`` as attended for ``who``; returns the ids that changed."""
         return self._write(lambda conn, now: _finish(conn, who.key, ids, now.isoformat()))
 
-    def open_urgent(self, who: Identity) -> int:
-        """Unexpired urgent deliveries of ``who`` still ``notified`` or ``read``."""
+    def remind(self, who: Identity) -> int:
+        """Count one reminder on each unexpired urgent delivery of ``who`` that is
+        ``notified`` or ``read`` and has had fewer than ``MAX_REMINDERS``.
 
-        def query(conn: sqlite3.Connection, now: datetime) -> int:
+        Returns how many deliveries were touched: ``0`` means nothing to remind.
+        """
+
+        def work(conn: sqlite3.Connection, now: datetime) -> int:
             return conn.execute(
-                "select count(*) from deliveries d join messages m on m.id = d.message_id "
-                "where d.session_key = ? and m.urgent = 1 and d.state in ('notified', 'read') "
-                "and m.created >= ?",
-                (who.key, self._expiry_cutoff(now)),
-            ).fetchone()[0]
+                "update deliveries set reminders = reminders + 1 "
+                "where session_key = ? and state in ('notified', 'read') and reminders < ? "
+                "and message_id in (select id from messages where urgent = 1 and created >= ?)",
+                (who.key, MAX_REMINDERS, self._expiry_cutoff(now)),
+            ).rowcount
 
-        return self._read(query)
+        return self._write(work)
 
     def sent(self, who: Identity) -> list[dict[str, Any]]:
         """The ``MAX_LISTED`` latest messages ``who`` sent, with the state of each delivery.
@@ -509,8 +532,7 @@ def _check_body(body: str) -> None:
         )
 
 
-def _touch(conn: sqlite3.Connection, who: Identity, now: datetime) -> str:
-    """Insert or refresh the session row (inside a transaction); returns its address."""
+def _check_identity(who: Identity) -> None:
     for field, value in (("session_id", who.session_id), ("project", who.project)):
         if not value:
             raise invalid(f"{field} is empty. This client does not identify its session.")
@@ -518,6 +540,11 @@ def _touch(conn: sqlite3.Connection, who: Identity, now: datetime) -> str:
         raise invalid(f"client {who.client!r} is unknown. Use claude, agy or copilot.")
     if "|" in who.account or "|" in who.session_id:
         raise invalid("account and session_id cannot contain '|'. Use the id the client gives.")
+
+
+def _touch(conn: sqlite3.Connection, who: Identity, now: datetime) -> str:
+    """Insert or refresh the session row (inside a transaction); returns its address."""
+    _check_identity(who)
     stamp = now.isoformat()
     row = conn.execute(
         "select address from sessions where key = ?", (who.key,)
