@@ -39,6 +39,7 @@ HARNESS_PREFIXES = (
     "<task-notification>",
     "Another Claude session sent a message:",
     "This session is being continued from a previous conversation",
+    "<cross-session-message",
 )
 
 WRITES: int = 0  # memories written in this process by agent calls (remember, revise); see server
@@ -57,6 +58,7 @@ class SessionState:
     state_nudged_at: int = 0
     recalled: dict[str, int] = field(default_factory=dict)  # path -> message it was recalled at
     reply_terms: list[str] = field(default_factory=list)  # from the last reply, for one recall
+    prompt_had_terms: bool = False  # the last recalled message had rare terms of its own
 
 
 _SESSIONS: dict[str, SessionState] = {}
@@ -275,8 +277,11 @@ def _reply_terms(reply: str) -> list[str]:
 
 
 def keep_reply(st: SessionState, reply: str) -> None:
-    """Keep the identifiers of the agent's last reply for the next recall (Stop hook)."""
-    st.reply_terms = _reply_terms(reply)
+    """Keep the identifiers of the agent's last reply for the next recall (Stop hook).
+
+    Only when the message it answered had terms of its own: a filler like "OK" re-arms nothing.
+    """
+    st.reply_terms = _reply_terms(reply) if st.prompt_had_terms else []
 
 
 def _recall_scope(groups: tuple[tuple[str, ...], ...], project: str) -> list[str]:
@@ -402,9 +407,11 @@ def recall(
     if prompt.lstrip().startswith(HARNESS_PREFIXES):
         return "", []
     terms = _recall_terms(prompt)
+    own = list(terms)
     terms += [t for t in st.reply_terms if t not in terms]
     st.reply_terms = []
-    chosen = _recall_rows(engine, terms[:RECALL_TERMS], project, skip | _blocked(st))
+    chosen, rare = _recall_rows(engine, terms[:RECALL_TERMS], project, skip | _blocked(st))
+    st.prompt_had_terms = any(t in rare for t in own)
     if not chosen:
         return "", []
     st.delivered.update(r["path"] for r in chosen)
@@ -420,18 +427,23 @@ def recall(
     )
 
 
-def _recall_rows(engine: Engine, terms: list[str], project: str, seen: set[str]) -> list[Any]:
-    """The memories to recall for ``terms`` minus ``[recall] ignore``, rare in the group's scope."""
+def _recall_rows(
+    engine: Engine, terms: list[str], project: str, seen: set[str]
+) -> tuple[list[Any], list[str]]:
+    """The memories to recall for ``terms`` minus ``[recall] ignore``, rare in the group's scope.
+
+    Also the terms that were rare (and not ignored), to tell whether a message had content.
+    """
     cfg = engine.vault.config.recall
     terms = [t for t in terms if t not in cfg.ignore]
     if not terms:
-        return []
+        return [], []
     scope = _recall_scope(cfg.groups, project)
     counted = _rare_terms(engine, terms, scope)
     if not counted:
-        return []
+        return [], []
     hits = _search_memories(engine, counted, scope)
-    return _pick(_rank_hits(engine, hits, counted, seen), project)
+    return _pick(_rank_hits(engine, hits, counted, seen), project), counted
 
 
 def _project_tag(row: Any, project: str) -> str:
