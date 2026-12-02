@@ -154,9 +154,9 @@ async def test_added_group_reaches_the_recall_of_the_same_session(vault: Path) -
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
 async def test_write_keeps_the_file_mode(vault: Path) -> None:
-    os.chmod(_config(vault), 0o644)
+    os.chmod(_config(vault), 0o640)
 
     async with mcp_client(vault) as c:
         await c.ok("recall", action="add", projects=["a", "b"])
 
-    assert stat.S_IMODE(os.stat(_config(vault)).st_mode) == 0o644
+    assert stat.S_IMODE(os.stat(_config(vault)).st_mode) == 0o640
