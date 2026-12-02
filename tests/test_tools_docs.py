@@ -866,3 +866,17 @@ async def test_docs_remove_refuses_arguments_that_do_not_fit(
 
     assert needle in text
     assert (suite / SUITE / PAGE).is_file()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
+def test_docs_remove_refuses_a_suite_that_is_a_symlink(
+    suite: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    outside = tmp_path / "outside"
+    (suite / SUITE).rename(outside)
+    (suite / SUITE).symlink_to(outside, target_is_directory=True)
+    engine = _engine(suite, monkeypatch)
+
+    assert _error(engine, SUITE).startswith("invalid_argument:")
+    assert (outside / PAGE).is_file()
+    assert f'"{SUITE}"' in (suite / "episteme.toml").read_text(encoding="utf-8")

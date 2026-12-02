@@ -40,7 +40,7 @@ REMOVED_TOOLS = {
     "docs_write": 'docs(action="write")',
 }
 
-DOCS_INSTRUCTIONS = "\n- docs/ suites change only via /episteme-docs:docs."
+DOCS_INSTRUCTIONS = "\n- docs/ suites: /episteme-docs:docs or action=remove."
 
 
 def _removed_error(name: str) -> str:
