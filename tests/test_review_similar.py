@@ -7,6 +7,8 @@ from pathlib import Path
 import pytest
 from conftest import mcp_client
 
+from episteme.memory.schema import tag_key
+
 pytestmark = pytest.mark.anyio
 
 T = "Desplegar staging"
@@ -101,3 +103,33 @@ async def test_contradictions_need_similar_text(vault: Path) -> None:
         out = await c.ok("review", zone="memory")
         assert not [x for x in out["contradictions"] if "2026-10-20-hub-" in x["a"] + x["b"]]
         assert all(x["similarity"] >= 0.15 for x in out["contradictions"])
+
+
+def test_tag_key_ignores_prefix_case_and_separators() -> None:
+    assert tag_key("empresa/grupo-inteligencia") == "grupointeligencia"
+    assert tag_key("sitio/grupo_inteligencia") == "grupointeligencia"
+    assert tag_key("GrupoInteligencia") == "grupointeligencia"
+    assert tag_key("#x/") == "x"
+
+
+async def test_tag_variants_lists_the_family(vault: Path) -> None:
+    rels = []
+    for name, tag in (("a", "empresa/x-y"), ("b", "sitio/xy")):
+        rel = f"memory/fabrik/lessons/2026-10-20-{name}.md"
+        (vault / rel).parent.mkdir(parents=True, exist_ok=True)
+        (vault / rel).write_text(
+            f"---\ntype: lesson\nproject: fabrik\npriority: 3\nstatus: active\n"
+            f"created: 2026-10-20\ntags:\n- {tag}\n---\n# Nota {name}\n\nCuerpo {name} distinto.\n",
+            encoding="utf-8",
+            newline="",
+        )
+        rels.append(rel)
+
+    async with mcp_client(vault, today="2026-10-22") as c:
+        out = await c.ok("review", project="*", zone="memory")
+
+    family = out["tag_variants"][0]
+    assert family["key"] == "xy"
+    assert family["tags"] == {"empresa/x-y": [rels[0]], "sitio/xy": [rels[1]]}
+    assert family["paths"] == rels
+    assert out["totals"]["tag_variants"] == 1

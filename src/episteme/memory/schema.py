@@ -13,6 +13,7 @@ from episteme.index import NOTE_MAX_BYTES, STOPWORDS_ES, as_date
 from episteme.markdown import (
     dump_frontmatter,
     load_frontmatter,
+    normalize_tag,
     split_frontmatter,
     tokens,
 )
@@ -313,6 +314,11 @@ def similarity(a: set[str], b: set[str]) -> float:
     if not a and not b:
         return 0.0
     return len(a & b) / len(a | b)
+
+
+def tag_key(tag: str) -> str:
+    """The tag's last segment without case, "-" or "_": variants of one topic share it."""
+    return normalize_tag(tag).rsplit("/", 1)[-1].replace("-", "").replace("_", "")
 
 
 def dedup_tokens(title: str, body: str) -> set[str]:

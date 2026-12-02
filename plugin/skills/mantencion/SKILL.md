@@ -26,6 +26,7 @@ Antes de proponer algo sobre una memoria, léela: `read(notes=[...])` con todas 
 |---|---|---|
 | `expired` | Activas con `valid_until` ya pasado | Si ya no aplica: `revise(action="archive")`. Si sigue valiendo con cambios: `remember` de la versión nueva con `supersedes=<ruta>` |
 | `similar` | Grupos de memorias que dicen casi lo mismo | Unificar (ver el paso 3) |
+| `tag_variants` | Familias de etiquetas que repiten un tema con otro prefijo, mayúsculas, `-` o `_` (`tags`: cada etiqueta con sus memorias) | Proponer la etiqueta que queda (la más usada, o la que pida la persona) y, en cada memoria de las otras, `revise(action="set", fields={"tags": [...]})` con la lista completa ya cambiada: `set` reemplaza la lista |
 | `contradictions` | Dos decisiones que comparten archivo y se parecen | Ver el paso 4 |
 | `flagged` | Marcadas como desactualizadas | Corregir con `revise(action="edit")` si es un dato puntual, reemplazar con `remember(supersedes=…)` si cambió el fondo, o archivar. Después de corregirla: `revise(action="set", fields={"flagged": null})`, o seguirá saliendo |
 | `stale` | Más de 90 días, nunca marcadas como útiles y sin uso en 90 días | Preguntar si siguen valiendo. Si sí: `revise(action="feedback", value="helpful")`. Si no: archivar |

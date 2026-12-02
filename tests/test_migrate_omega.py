@@ -264,3 +264,28 @@ def test_unassigned_and_skipped_projects(vault: Path, tmp_path: Path) -> None:
 
     proc = _run(vault, "--dry-run", "--map-project", "c:\\users\\ana\\gam=fabrik", export=export)
     assert "C:\\Users\\Ana\\gam (1)" not in proc.stdout
+
+
+def test_tag_variant_is_saved_with_the_existing_tag(vault: Path, tmp_path: Path) -> None:
+    rel = vault / "memory/fabrik/lessons/2026-10-01-grupo.md"
+    rel.parent.mkdir(parents=True, exist_ok=True)
+    rel.write_text(
+        "---\ntype: lesson\nproject: fabrik\npriority: 3\nstatus: active\ncreated: 2026-10-01\n"
+        "tags:\n- empresa/grupo-inteligencia\n---\n# Grupo\n\nNota previa del grupo.\n",
+        encoding="utf-8",
+        newline="",
+    )
+    export = tmp_path / "export"
+    shutil.copytree(EXPORT, export)
+    (export / "decisions" / "mem-ffffffffffff.md").write_text(
+        "---\nid: mem-ffffffffffff\ntype: decision\ntags: [\"sitio:grupo-inteligencia\"]\n"
+        "created: 2026-10-06\n---\n\nDecisión sobre el grupo con colas y reintentos propios.\n",
+        encoding="utf-8",
+    )
+
+    proc = _run(vault, export=export)
+
+    assert proc.returncode == 0, proc.stderr
+    saved = [p for p in _memories(vault) if "mem-ffffffffffff" in p.read_text(encoding="utf-8")]
+    assert len(saved) == 1
+    assert _fm(saved[0])["tags"] == ["empresa/grupo-inteligencia"]

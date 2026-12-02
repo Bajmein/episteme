@@ -200,3 +200,45 @@ async def test_remember_link_rejects_a_non_boolean(vault: Path) -> None:
         failed, _ = await c.call("remember", type="insight", title="X", body="Y.", link="maybe")
 
     assert failed
+
+
+async def test_tag_variant_blocks_save_until_force(vault: Path) -> None:
+    async with mcp_client(vault, today="2026-10-22") as c:
+        await c.ok(
+            "remember", type="insight", title="Grupo uno", body="Uno distinto.",
+            tags=["empresa/grupo-inteligencia"],
+        )  # fmt: skip
+
+        res = await c.ok(
+            "remember", type="insight", title="Grupo dos", body="Dos diferente totalmente.",
+            tags=["sitio/grupo-inteligencia"],
+        )  # fmt: skip
+        written = list((vault / "memory").rglob("*grupo-dos*"))
+        forced = await c.ok(
+            "remember", type="insight", title="Grupo dos", body="Dos diferente totalmente.",
+            tags=["sitio/grupo-inteligencia"], force=True,
+        )  # fmt: skip
+
+        assert res["created"] is False and res["path"] is None
+        assert res["tag_variants"] == [
+            {"tag": "sitio/grupo-inteligencia", "existing": ["empresa/grupo-inteligencia"]}
+        ]
+        assert "force=true" in res["hint"]
+        assert written == []
+        assert forced["created"] is True
+
+
+async def test_tag_in_other_case_is_the_existing_tag(vault: Path) -> None:
+    async with mcp_client(vault, today="2026-10-22") as c:
+        await c.ok(
+            "remember", type="insight", title="Grupo uno", body="Uno distinto.",
+            tags=["empresa/grupo-inteligencia"],
+        )  # fmt: skip
+
+        res = await c.ok(
+            "remember", type="insight", title="Grupo dos", body="Dos diferente totalmente.",
+            tags=["Empresa/Grupo-Inteligencia"],
+        )  # fmt: skip
+
+        assert res["created"] is True
+        assert "new_tags" not in res

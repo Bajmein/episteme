@@ -17,4 +17,5 @@ El ciclo, siempre con la aprobación de la persona y grupo por grupo:
 2. Por cada grupo de `similar`: leer las memorias, guardar la unificada con `remember` y marcar cada antigua con `revise(action="supersede", by=…)`.
 3. Archivar lo que ya no aplica con `revise(action="archive")` (reversible).
 4. Revisar las `expired` (memorias activas con `valid_until` ya pasado, sin contar las memorias `checkpoint-*` antiguas): `revise(action="archive")` o una memoria nueva con `supersedes`.
-5. Corregir los `cut_titles` (el título quedó cortado y repetido en la primera línea del cuerpo).
+5. Unificar cada familia de `tag_variants` (etiquetas que repiten un tema con otro prefijo o grafía): elegir una y cambiar las demás con `revise(action="set", fields={"tags": [...]})` en cada memoria.
+6. Corregir los `cut_titles` (el título quedó cortado y repetido en la primera línea del cuerpo).
