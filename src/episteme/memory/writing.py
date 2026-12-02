@@ -14,6 +14,7 @@ from episteme.markdown import (
     body_without_title,
     compose,
     fold,
+    normalize_tag,
     parse_wikilink,
 )
 from episteme.memory.files import _as_list, _files_of
@@ -35,6 +36,7 @@ from episteme.memory.schema import (
     ordered,
     schema_error,
     similarity,
+    tag_key,
     validate,
     wikilink,
 )
@@ -88,14 +90,51 @@ def _check_slug(slug: str) -> str:
     return slug
 
 
+def _existing_tags(engine: Engine) -> set[str]:
+    """Every tag in the index, as normalized when the notes were parsed."""
+    return {r["tag"] for r in engine.index.conn.execute("select distinct tag from tags")}
+
+
 def _new_tags(engine: Engine, tags: list[str]) -> list[dict[str, Any]]:
     """Tags no other note has, each with up to 3 close existing spellings."""
-    existing = {r["tag"] for r in engine.index.conn.execute("select distinct tag from tags")}
+    existing = _existing_tags(engine)
     return [
         {"tag": t, "similar": difflib.get_close_matches(t, sorted(existing), n=3, cutoff=0.75)}
         for t in dict.fromkeys(tags)
-        if t not in existing
+        if normalize_tag(t) not in existing
     ]
+
+
+def _tag_variants(engine: Engine, tags: list[str]) -> list[dict[str, Any]]:
+    """New tags whose ``tag_key`` matches existing tags, each with those tags sorted."""
+    existing = _existing_tags(engine)
+    variants = []
+    for t in dict.fromkeys(tags):
+        key = tag_key(t)
+        if not key or normalize_tag(t) in existing:
+            continue
+        same = sorted(e for e in existing if tag_key(e) == key)
+        if same:
+            variants.append({"tag": t, "existing": same})
+    return variants
+
+
+def _tag_variant_reply(
+    similar: list[dict[str, Any]], variants: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """The answer when a new tag repeats an existing one: nothing is written."""
+    repeats = " ".join(f'Tag "{v["tag"]}" repeats existing "{v["existing"][0]}".' for v in variants)
+    hint = (
+        f"{repeats} Call remember again with the existing tag; "
+        "use force=true only for a genuinely different tag."
+    )
+    return {
+        "created": False,
+        "path": None,
+        "similar": similar,
+        "tag_variants": variants,
+        "hint": hint,
+    }
 
 
 def _active_memories(engine: Engine, project: str) -> list[Any]:
@@ -533,6 +572,9 @@ def remember(
     similar, blocking = _find_similar(engine, project, type, title, text_body, links.old_rel)
     if blocking is not None and not force:
         return _duplicate_reply(similar, blocking)
+    variants = _tag_variants(engine, fm.get("tags") or [])
+    if variants and not force:
+        return _tag_variant_reply(similar, variants)
     skip = _skip_paths(engine, related, links, text_body)
     candidates = _link_candidates(engine, project, fm, skip)
     linkable = link and type not in ("session", "reminder")

@@ -573,7 +573,11 @@ def _log_created(ctx: _WriteCtx, type_: str, res: dict[str, Any]) -> str:
 
 
 def _write_one(ctx: _WriteCtx, cand: Candidate) -> str | None:
-    """Write one memory unless it exists; return its path, or ``None`` on error."""
+    """Write one memory unless it exists; return its path, or ``None`` on error.
+
+    A tag that repeats an existing one under another spelling (``tag_variants``) is
+    replaced by the existing tag and the memory is saved on a second try.
+    """
     dest, type_, note = cand
     tags, files = split_tags(note.tags, _roots_for(note, ctx.mapping))
     source = f"{SOURCE_PREFIX}{note.id}"
@@ -581,20 +585,25 @@ def _write_one(ctx: _WriteCtx, cand: Candidate) -> str | None:
     if existing is not None:
         return _existing_result(ctx, type_, existing)
     try:
-        res = memory.remember(
-            ctx.engine,
-            type_,
-            note.title,
-            note.text,
-            project=dest,
-            priority=note.priority,
-            tags=tags,
-            files=files,
-            source=source,
-            due=note.due.isoformat() if type_ == "reminder" and note.due else None,
-            created=note.created,
-            dry_run=ctx.dry_run,
-        )
+        for _ in range(2):
+            res = memory.remember(
+                ctx.engine,
+                type_,
+                note.title,
+                note.text,
+                project=dest,
+                priority=note.priority,
+                tags=tags,
+                files=files,
+                source=source,
+                due=note.due.isoformat() if type_ == "reminder" and note.due else None,
+                created=note.created,
+                dry_run=ctx.dry_run,
+            )
+            if "tag_variants" not in res:
+                break
+            swap = {v["tag"]: v["existing"][0] for v in res["tag_variants"]}
+            tags = list(dict.fromkeys(swap.get(t, t) for t in tags))
     except EpistemeError as exc:
         print(f"! {note.omega_type} {note.id}: {exc}", file=ctx.report.out)
         ctx.report.done[f"error:{type_}"] += 1

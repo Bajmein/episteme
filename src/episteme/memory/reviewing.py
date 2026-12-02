@@ -11,8 +11,9 @@ from episteme.errors import EpistemeError, invalid
 from episteme.index import is_past
 from episteme.markdown import (
     body_without_title,
+    normalize_tag,
 )
-from episteme.memory.schema import NoteFile, dedup_tokens, similarity, validate
+from episteme.memory.schema import NoteFile, dedup_tokens, similarity, tag_key, validate
 from episteme.memory.scoring import days_since
 from episteme.memory.writing import shared_reason
 from episteme.vault import INDEX_DIR, MEMORY, READ_ONLY, TOOL_MODES, today
@@ -342,6 +343,27 @@ def _path_of(item: Any) -> str:
     return item.get("path") or (item["paths"][0] if "paths" in item else item["a"])
 
 
+def _tag_variant_groups(rows: list[Any], props: dict[str, Any]) -> list[dict[str, Any]]:
+    """Families of two or more tags that share a ``tag_key``, with the memories of each tag."""
+    families: dict[str, dict[str, list[str]]] = {}
+    for r in rows:
+        for raw in _list_prop(props[r["path"]], "tags"):
+            tag = normalize_tag(raw)
+            key = tag_key(tag)
+            if key:
+                families.setdefault(key, {}).setdefault(tag, []).append(r["path"])
+    groups = [
+        {
+            "key": key,
+            "tags": {t: sorted(set(ps)) for t, ps in sorted(tags.items())},
+            "paths": sorted({p for ps in tags.values() for p in ps}),
+        }
+        for key, tags in families.items()
+        if len(tags) > 1
+    ]
+    return sorted(groups, key=lambda g: (-len(g["tags"]), g["key"]))
+
+
 def _in_scope_memories(engine: Engine, scope: _Scope) -> list[Any]:
     return [r for r in engine.index.memories() if scope.in_scope(r["path"]) and scope.in_project(r)]
 
@@ -359,6 +381,7 @@ def _collect_findings(engine: Engine, scope: _Scope, mems: list[Any]) -> dict[st
         "expired": _find_expired(active, now.isoformat()),
         "contradictions": _find_contradictions(engine, active, props, toks),
         "similar": _similar_groups([r for r in active if r["type"] not in NOT_SIMILAR_TYPES], toks),
+        "tag_variants": _tag_variant_groups(active, props),
         "cut_titles": _find_cut_titles(mems),
         "orphans": _find_orphans(engine, active, props),
         "broken_links": _find_broken_links(engine, scope),

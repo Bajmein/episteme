@@ -146,7 +146,11 @@ def _register_remember(server: MCPServer, engine: Engine) -> None:
         revise(action="feedback", value="helpful") if it happened again, remember again with
         supersedes=<path> if it changed, force=true only for a genuinely different memory.
         `similar` also lists active memories of any type in the project or _shared (they only
-        warn). title, body, description, keywords and source are refused (invalid_argument)
+        warn). A new tag that repeats an existing one under another prefix, case or "-"/"_"
+        (same last segment, e.g. "sitio/x-y" when "empresa/xy" exists) also creates nothing:
+        the answer carries "tag_variants": [{"tag", "existing"}] and a "hint"; call remember
+        again with the existing tag, or force=true only for a genuinely different tag.
+        title, body, description, keywords and source are refused (invalid_argument)
         when they look like a credential (private key, cloud/API token, JWT, password in a
         URL): say where the secret is stored instead.
         Returns JSON {"created", "path", "similar": [{"path", "title", "similarity", "type",
@@ -258,10 +262,14 @@ def _register_review(server: MCPServer, engine: Engine) -> None:
         similar memories, cut titles, orphans, broken links, invalid frontmatter and memories
         flagged as outdated.
 
-        Returns JSON {"totals", "stale", "expired", "contradictions", "similar", "cut_titles",
+        Returns JSON {"totals", "stale", "expired", "contradictions", "similar", "tag_variants",
+        "cut_titles",
         "orphans", "broken_links", "invalid_frontmatter", "flagged", "read_only"}.
         "similar" lists groups {"paths", "similarity"} of active memories (any type or
-        project, not session or reminder) to merge; "orphans" lists active memories (not
+        project, not session or reminder) to merge; "tag_variants" lists families {"key",
+        "tags": {tag: [path]}, "paths"} of tags on active memories that share their last
+        segment without case, "-" or "_" (unify each with revise(action="set") on its tags);
+        "orphans" lists active memories (not
         session or reminder) with no links in or out, each {"path", "title", "candidates":
         [{"path", "title", "reason"}]} with up to 3 memories of its project or _shared to
         link (shared file or 2+ tags), linkable first; "cut_titles" lists memories whose
