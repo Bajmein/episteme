@@ -10,6 +10,10 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 - Hook `Stop` (`context` con `${last_assistant_message}`): guarda los identificadores de la respuesta del agente (correos, rutas, nombres con punto, código y nombres propios) y el recall del mensaje siguiente los usa, aunque el mensaje sea solo una captura. No devuelve nada. Vuelve a correr `/episteme:setup` para añadirlo (#95).
 - Una memoria sugerida por el recall puede volver a sugerirse tras 10 mensajes; antes no volvía hasta compactar o limpiar. Las de la bienvenida siguen sin repetirse (#95).
 
+### Corregido
+
+- El recall por mensaje ya no sugiere memorias a partir de lo que mete Claude Code como mensaje: notificaciones de tareas en segundo plano, mensajes de otras sesiones o subagentes y el resumen de continuación (#96).
+
 ## [0.23.0] - 2026-11-25
 
 ### Añadido

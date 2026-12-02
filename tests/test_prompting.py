@@ -106,6 +106,43 @@ def test_recall_no_repeat_skip_command_and_literal(engine: Engine) -> None:
     assert prompting.recall(engine, "${prompt}", "fabrik", SessionState(), set()) == ("", [])
 
 
+NOTIFICATION = (
+    "<task-notification>\n<task-id>b1</task-id>\n"
+    '<summary>Background command "zorbflux" completed</summary>\n</task-notification>'
+)
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        NOTIFICATION,
+        "Another Claude session sent a message: "
+        '<agent-message from="x">zorbflux listo</agent-message>',
+        "This session is being continued from a previous conversation that ran out of context. "
+        "zorbflux",
+        "  <task-notification>zorbflux",
+    ],
+)
+def test_recall_skips_messages_from_claude_code(engine: Engine, prompt: str) -> None:
+    _remember(engine, "Zorbflux dicta el formato")
+
+    assert prompting.recall(engine, prompt, "fabrik", SessionState(), set()) == ("", [])
+
+
+def test_recall_keeps_reply_terms_for_the_next_real_message(engine: Engine) -> None:
+    path = _remember(engine, "Zorbflux dicta el formato")
+    st = SessionState()
+    prompting.keep_reply(st, "Revisé `zorbflux.toml`.")
+
+    skipped = prompting.recall(engine, NOTIFICATION, "fabrik", st, set())
+    kept = list(st.reply_terms)
+    text, _ = prompting.recall(engine, "[Image #1]", "fabrik", st, set())
+
+    assert skipped == ("", [])
+    assert "zorbflux" in kept
+    assert path in text
+
+
 def _remember_in(engine: Engine, project: str, title: str) -> str:
     res = memory.remember(engine, "decision", title, "Cuerpo sin relevancia.", project, force=True)
     return res["path"]
@@ -280,6 +317,20 @@ async def test_integration_stop_keeps_reply_for_next_recall(vault: Path) -> None
         r = await c.ok("context", mode="welcome", session="st", prompt="[Image #1]")
 
         assert stop == ""
+        assert made["path"] in r["text"]
+
+
+async def test_integration_recall_skips_task_notification(vault: Path) -> None:
+    async with mcp_client(vault, today="2026-10-22") as c:
+        await c.ok("context", mode="welcome", session="tn", prompt="hola")
+        made = await c.ok(
+            "remember", type="decision", title="Zorbflux dicta el formato", body="Sin más."
+        )
+
+        skipped = await c.ok("context", mode="welcome", session="tn", prompt=NOTIFICATION)
+        r = await c.ok("context", mode="welcome", session="tn", prompt="zorbflux")
+
+        assert made["path"] not in skipped["text"]
         assert made["path"] in r["text"]
 
 
