@@ -1,7 +1,17 @@
 {
-  "description": "Despierta a Claude tras /clear para que lance el extractor de episteme sin esperar al siguiente mensaje, y aprueba el comando exacto del script del extractor.",
+  "description": "Avisa al abrir sesión si hay una versión nueva de episteme, despierta a Claude tras /clear para que lance el extractor sin esperar al siguiente mensaje, y aprueba el comando exacto del script del extractor.",
   "hooks": {
     "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --quiet --script \"${CLAUDE_PLUGIN_ROOT}/hooks/episteme-hook.py\" --client claude --event SessionStart",
+            "timeout": 30
+          }
+        ]
+      },
       {
         "matcher": "clear",
         "hooks": [

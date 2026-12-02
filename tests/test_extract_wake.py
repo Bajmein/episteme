@@ -107,8 +107,7 @@ def test_stays_silent_on_bad_input(tmp_path: Path, payload: object) -> None:
 def test_plugin_registers_the_wake_hook_as_async_rewake() -> None:
     hooks = json.loads((PLUGIN / "hooks" / "hooks.json").read_text(encoding="utf-8"))
 
-    (entry,) = hooks["hooks"]["SessionStart"]
+    (entry,) = [e for e in hooks["hooks"]["SessionStart"] if e["matcher"] == "clear"]
     (hook,) = entry["hooks"]
-    assert entry["matcher"] == "clear"
     assert hook["type"] == "command" and hook["asyncRewake"] is True
     assert "${CLAUDE_PLUGIN_ROOT}/hooks/extract-wake.py" in hook["command"]
