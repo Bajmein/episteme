@@ -142,7 +142,7 @@ Al abrir una sesión, episteme avisa si hay una versión nueva, como lo hace Cla
 
 Si activas `[messages]` en `episteme.toml`, los agentes de Claude Code pueden recibir mensajes de otros agentes aunque estén ociosos: un hook de espera los despierta cuando llega uno ([Mensajes entre agentes](docs/hooks.md#mensajes-entre-agentes-messages)). Desactivado, no hace nada.
 
-Por dentro, Claude usa 10 herramientas: buscar, leer, guardar, corregir, revisar, agrupar proyectos para el recall y otras. Cada memoria tiene un tipo (decisión, norma, lección…) y una prioridad del 1 al 5; las de 5 son las normas que Claude ve al empezar. Detalle en [Tools y memorias](docs/tools.md#memorias).
+Por dentro, Claude usa 10 herramientas: buscar, leer, guardar, corregir, revisar, agrupar proyectos para el recall y otras (con `[messages]` activo, una más: `messages`, para que agentes de distintas cuentas, agy y Copilot CLI se escriban entre sí). Cada memoria tiene un tipo (decisión, norma, lección…) y una prioridad del 1 al 5; las de 5 son las normas que Claude ve al empezar. Detalle en [Tools y memorias](docs/tools.md#memorias).
 
 <details>
 <summary><b>Qué hacen los hooks en cada sesión</b></summary>

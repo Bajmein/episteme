@@ -11,7 +11,7 @@ from typing import Any
 from episteme.errors import invalid
 from episteme.markdown import clip_at_newline
 
-CONTEXT_EVENTS = ("UserPromptSubmit", "SessionStart", "PreToolUse", "PostToolUse")
+CONTEXT_EVENTS = ("UserPromptSubmit", "SessionStart", "PreToolUse", "PostToolUse", "PostToolBatch")
 SILENT_EVENTS = ("PreCompact", "PostCompact", "SessionEnd", "Stop")
 EVENTS = CONTEXT_EVENTS + SILENT_EVENTS
 NOTICE_EVENTS = ("SessionStart",)
@@ -84,7 +84,16 @@ def render_instructions(text: str) -> str:
     return text
 
 
-def render(event: str, text: str, notice: str = "") -> str:
+def _silent(event: str, messages: bool) -> bool:
+    """``Stop`` is silent unless it is a messages call; the other silent events always are."""
+    return event in SILENT_EVENTS and not (messages and event == "Stop")
+
+
+def _notice_allowed(event: str, messages: bool) -> bool:
+    return messages or event in NOTICE_EVENTS
+
+
+def render(event: str, text: str, notice: str = "", *, messages: bool = False) -> str:
     """A hookSpecificOutput JSON object with additionalContext for every context event.
 
     Plain text is not used: Claude Code 2.1.322 drops it for ``mcp_tool`` hooks.
@@ -94,12 +103,15 @@ def render(event: str, text: str, notice: str = "") -> str:
     only on ``SessionStart`` (Claude Code shows it as "SessionStart:<source>
     says: ..."), with or without text.
 
+    ``messages=True`` (``context(mode="messages")``) lets ``Stop`` carry additionalContext and
+    lets ``notice`` out on every event that is not silent.
+
     Nothing to say is an empty string. Never emits decision, permissionDecision or continue.
     """
     check(event)
-    if event in SILENT_EVENTS:
+    if _silent(event, messages):
         return ""
-    notice = notice.strip() if event in NOTICE_EVENTS else ""
+    notice = notice.strip() if _notice_allowed(event, messages) else ""
     out: dict[str, Any] = {}
     if notice:
         out["systemMessage"] = paint(clean_block(notice, NOTICE_MAX))

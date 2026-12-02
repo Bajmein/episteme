@@ -12,6 +12,8 @@ from episteme import hookmode, maintenance, memory, prompting
 from episteme import session as sessions
 from episteme.engine import Engine
 from episteme.errors import invalid
+from episteme.messages import Store as MessageStore
+from episteme.tools import messages as messages_tool
 from episteme.tools.args import (
     FileArg,
     HookEvent,
@@ -24,7 +26,8 @@ _ModeArg = Annotated[
     str,
     Field(
         description='"welcome" (session start), "task" (needs task), "surface" or '
-        '"constraints" (both need file or relative_path).'
+        '"constraints" (both need file or relative_path), "messages" (hooks only: agent '
+        'message notices).'
     ),
 ]
 _WelcomeSessionArg = Annotated[
@@ -64,16 +67,32 @@ _TranscriptArg = Annotated[
     str | None,
     Field(description="Only for hooks: ${transcript_path}, kept with the session state."),
 ]
+_AgentIdArg = Annotated[
+    str | None,
+    Field(description="messages, from hooks: ${agent_id}; a subagent call is ignored."),
+]
 _LimitArg = Annotated[int, Field(description="surface: maximum memories, 1-50.")]
 SURFACE_LIMIT = 3  # surface: default number of memories per file
 
 
-def register(server: MCPServer, engine: Engine, store: maintenance.Store) -> None:
+class _Stores(NamedTuple):
+    """The stores the context tool writes through."""
+
+    upkeep: maintenance.Store
+    messages: MessageStore | None
+
+
+def register(
+    server: MCPServer,
+    engine: Engine,
+    store: maintenance.Store,
+    messages_store: MessageStore | None = None,
+) -> None:
     """Register the hook-facing tools on ``server``."""
-    _register_context(server, engine, store)
+    _register_context(server, engine, _Stores(store, messages_store))
 
 
-def _register_context(server: MCPServer, engine: Engine, store: maintenance.Store) -> None:
+def _register_context(server: MCPServer, engine: Engine, stores: _Stores) -> None:
     """Register the context tool on ``server``."""
 
     @server.tool(structured_output=False)
@@ -91,6 +110,7 @@ def _register_context(server: MCPServer, engine: Engine, store: maintenance.Stor
         file: FileArg = "",
         relative_path: RelativePathArg = None,
         limit: _LimitArg = SURFACE_LIMIT,
+        agent_id: _AgentIdArg = None,
     ) -> str:
         """Load project memory: the session welcome, a context pack for a task, or what a file has.
 
@@ -127,25 +147,58 @@ def _register_context(server: MCPServer, engine: Engine, store: maintenance.Stor
         blocks. Returns JSON {"file", "constraints": [{"path", "title", "priority", "body"}]}.
         The first welcome of a session may run the maintenance configured in episteme.toml
         (notice of pending review items, archiving of expired memories, vault backup), so
-        this tool is not read-only.
+        this tool is not read-only. messages: hooks only, notices of other agents' messages.
         """
         hookmode.check(hook_event)
-        if mode not in _FILE_MODES:  # file modes fire on every tool use: never retarget the ids
+        # File modes and subagents fire on every tool use: they never retarget the ids.
+        if mode not in _FILE_MODES and not messages_tool.is_subagent(agent_id):
             sessions.track_ids(hook_event, session, transcript, project_dir)
-        with engine.session():
-            if mode == "welcome":
-                call = _Call(engine, store, session, project, hook_event, project_dir)
-                return _welcome(call, prompt, source)
-            if mode == "task":
-                return _task(engine, _TaskArgs(task, project, budget_tokens, hook_event))
-            if mode in _FILE_MODES:
-                where = _FileArgs(
-                    file, relative_path, project_dir, project, hook_event, session, limit
-                )
-                return _FILE_MODES[mode](engine, where)
-            raise invalid(
-                f'mode must be "welcome", "task", "surface" or "constraints", got "{mode}".'
+        req = _Request(
+            mode, session, project, task, prompt, budget_tokens, hook_event, source,
+            project_dir, file, relative_path, limit, agent_id,
+        )  # fmt: skip
+        return _dispatch(engine, stores, req)
+
+
+class _Request(NamedTuple):
+    """The arguments of a context call."""
+
+    mode: str
+    session: str | None
+    project: str | None
+    task: str | None
+    prompt: str | None
+    budget_tokens: int
+    hook_event: str | None
+    source: str | None
+    project_dir: str | None
+    file: str
+    relative_path: str | None
+    limit: int
+    agent_id: str | None
+
+
+def _dispatch(engine: Engine, stores: _Stores, req: _Request) -> str:
+    """Run the mode of a context call."""
+    mode, hook_event, session, project = req.mode, req.hook_event, req.session, req.project
+    if mode == "messages":
+        hook = messages_tool.HookCall(session, project, req.prompt, hook_event, req.agent_id)
+        return messages_tool.deliver(engine, stores.messages, hook)
+    with engine.session():
+        if mode == "welcome":
+            call = _Call(engine, stores.upkeep, session, project, hook_event, req.project_dir)
+            return _welcome(call, req.prompt, req.source)
+        if mode == "task":
+            return _task(engine, _TaskArgs(req.task, project, req.budget_tokens, hook_event))
+        if mode in _FILE_MODES:
+            where = _FileArgs(
+                req.file, req.relative_path, req.project_dir, project, hook_event, session,
+                req.limit,
             )
+            return _FILE_MODES[mode](engine, where)
+        raise invalid(
+            f'mode must be welcome, task, surface, constraints or messages, got "{mode}".'
+        )
 
 
 def _reply(hook_event: str | None, text: str, data: Any, notice: str = "") -> str:

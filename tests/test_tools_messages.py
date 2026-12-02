@@ -1,0 +1,268 @@
+"""The messages tool and context(mode="messages") through MCP, with two clients on one vault."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+import pytest
+from conftest import TODAY, Client
+
+pytestmark = pytest.mark.anyio
+
+AGY_META = {"antigravity.google/root_conversation_id": "conv-agy"}
+CLAUDE_SESSION = "claude-session-1"
+
+
+def _enable(vault: Path, extra: str = "") -> None:
+    path = vault / "episteme.toml"
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text + f"\n[messages]\nenabled = true\n{extra}\n", encoding="utf-8")
+
+
+class Peer(Client):
+    """A client with a name and optional ``_meta`` on every call."""
+
+    meta: dict[str, Any] | None = None
+
+    async def call(self, name: str, **arguments: Any) -> tuple[bool, str]:
+        result = await self.session.call_tool(name, arguments, meta=self.meta)
+        return bool(result.is_error), "".join(getattr(b, "text", "") for b in result.content)
+
+    async def hook(self, event: str, **arguments: Any) -> str:
+        arguments.setdefault("session", CLAUDE_SESSION)
+        is_error, text = await self.call(
+            "context", mode="messages", hook_event=event, **arguments
+        )
+        assert not is_error, text
+        return text
+
+
+@asynccontextmanager
+async def peer(
+    vault: Path, name: str, meta: dict[str, Any] | None = None, account: str = ".claude-proton"
+) -> AsyncGenerator[Peer]:
+    from mcp.client.session import ClientSession
+    from mcp.client.stdio import StdioServerParameters, stdio_client
+    from mcp.types import Implementation
+
+    params = StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "episteme", "--vault", str(vault), "--project", "fabrik"],
+        env={
+            "EPISTEME_TODAY": TODAY,
+            "PYTHONPATH": os.environ.get("PYTHONPATH", ""),
+            "CLAUDE_CONFIG_DIR": f"/home/someone/{account}",
+            **{k: v for k, v in os.environ.items() if k.startswith("COVERAGE_")},
+        },
+    )
+    with open(os.devnull, "w") as errlog:
+        async with (
+            stdio_client(params, errlog=errlog) as (read, write),
+            ClientSession(read, write, client_info=Implementation(name=name, version="0")) as s,
+        ):
+            await s.initialize()
+            client = Peer(s)
+            client.meta = meta
+            yield client
+
+
+async def test_tool_is_absent_when_messages_are_disabled(vault: Path) -> None:
+    async with peer(vault, "agy-test", AGY_META) as a:
+        names = {t.name for t in (await a.session.list_tools()).tools}
+
+    assert "messages" not in names
+
+
+async def test_hook_mode_is_silent_when_messages_are_disabled(vault: Path) -> None:
+    async with peer(vault, "claude-code") as b:
+        text = await b.hook("UserPromptSubmit", prompt="hello")
+
+    assert text == ""
+    assert not (vault / ".index" / "messages.db").exists()
+
+
+async def test_urgent_message_travels_from_agy_to_claude_and_back(vault: Path) -> None:
+    _enable(vault)
+    async with peer(vault, "claude-code") as b, peer(vault, "agy-test", AGY_META) as a:
+        await b.hook("UserPromptSubmit", prompt="hello there")
+        sessions = (await a.ok("messages", action="who"))["sessions"]
+        target = sessions[0]["address"]
+        sent = await a.ok("messages", action="send", to=target, body="please stop", urgent=True)
+
+        notice = json.loads(await b.hook("PostToolBatch"))
+        again = await b.hook("PostToolBatch")
+        inbox = (await b.ok("messages", action="inbox"))["messages"]
+        reply = await b.ok("messages", action="send", reply_to=inbox[0]["id"], body="done it")
+        a_sent = (await a.ok("messages", action="sent"))["messages"]
+        b_sent = (await b.ok("messages", action="sent"))["messages"]
+        inbox_a = (await a.ok("messages", action="inbox"))["messages"]
+
+    assert target.startswith("claude-proton.fabrik.")
+    assert sent["recipients"] == [target]
+    context = notice["hookSpecificOutput"]
+    assert context["hookEventName"] == "PostToolBatch"
+    assert "1 new (1 urgent)" in context["additionalContext"]
+    assert "please stop" not in context["additionalContext"]
+    assert "(urgent)" in notice["systemMessage"]
+    assert again == ""
+    assert [m["body"] for m in inbox] == ["please stop"]
+    assert reply["recipients"][0].startswith("agy.fabrik.")
+    assert a_sent[0]["deliveries"][0]["state"] == "done"
+    assert b_sent[0]["deliveries"][0]["state"] == "pending"
+    assert [m["body"] for m in inbox_a] == ["done it"]
+
+
+async def test_reply_marks_the_original_done(vault: Path) -> None:
+    _enable(vault)
+    async with peer(vault, "claude-code") as b, peer(vault, "agy-test", AGY_META) as a:
+        await b.hook("UserPromptSubmit", prompt="hi")
+        target = (await a.ok("messages", action="who"))["sessions"][0]["address"]
+        await a.ok("messages", action="send", to=target, body="question")
+        original = (await b.ok("messages", action="inbox"))["messages"][0]["id"]
+        await b.ok("messages", action="send", reply_to=original, body="answer")
+        sent = (await a.ok("messages", action="sent"))["messages"]
+        mine = (await b.ok("messages", action="inbox"))["messages"]
+
+    assert sent[0]["deliveries"][0]["state"] == "done"
+    assert mine == []
+
+
+async def test_claude_without_session_cannot_send(vault: Path) -> None:
+    _enable(vault)
+    async with peer(vault, "claude-code") as b:
+        err = await b.error("messages", action="who")
+
+    assert err.startswith("invalid_argument:")
+    assert "not identified yet" in err
+
+
+async def test_copilot_without_session_id_cannot_send(vault: Path) -> None:
+    _enable(vault)
+    async with peer(vault, "copilot-cli") as c:
+        err = await c.error("messages", action="who")
+
+    assert err.startswith("invalid_argument:")
+    assert "does not identify its session" in err
+
+
+async def test_unknown_address_is_not_found(vault: Path) -> None:
+    _enable(vault)
+    async with peer(vault, "agy-test", AGY_META) as a:
+        err = await a.error("messages", action="send", to="agy.fabrik.ffff", body="x")
+
+    assert err.startswith("not_found:")
+
+
+async def test_arguments_that_do_not_apply_are_refused(vault: Path) -> None:
+    _enable(vault)
+    async with peer(vault, "agy-test", AGY_META) as a:
+        stray = await a.error("messages", action="inbox", body="x")
+        unknown = await a.error("messages", action="shout")
+
+    assert "body does not apply" in stray
+    assert unknown.startswith("invalid_argument:")
+
+
+async def test_isolated_client_is_not_reachable(vault: Path) -> None:
+    _enable(vault, 'isolated = ["claude-proton"]')
+    async with peer(vault, "claude-code") as b, peer(vault, "agy-test", AGY_META) as a:
+        await b.hook("UserPromptSubmit", prompt="hi")
+        who = (await a.ok("messages", action="who"))["sessions"]
+
+    assert who == []
+
+
+async def test_subagent_calls_and_bad_sessions_are_ignored(vault: Path) -> None:
+    _enable(vault)
+    async with peer(vault, "claude-code") as b:
+        sub = await b.hook("PostToolBatch", agent_id="agent-7")
+        placeholder = await b.hook("PostToolBatch", agent_id="${agent_id}")
+        odd = await b.hook("PostToolBatch", session="bad|id")
+
+    assert (sub, placeholder, odd) == ("", "", "")
+
+
+async def test_stop_reminds_an_open_urgent_message_twice(vault: Path) -> None:
+    _enable(vault)
+    async with peer(vault, "claude-code") as b, peer(vault, "agy-test", AGY_META) as a:
+        await b.hook("UserPromptSubmit", prompt="hi")
+        target = (await a.ok("messages", action="who"))["sessions"][0]["address"]
+        await a.ok("messages", action="send", to=target, body="now", urgent=True)
+        first = json.loads(await b.hook("Stop"))
+        second = json.loads(await b.hook("Stop"))
+        third = json.loads(await b.hook("Stop"))
+        fourth = await b.hook("Stop")
+
+    assert first["hookSpecificOutput"]["hookEventName"] == "Stop"
+    assert "1 new (1 urgent)" in first["hookSpecificOutput"]["additionalContext"]
+    assert "still open" in second["hookSpecificOutput"]["additionalContext"]
+    assert "still open" in third["hookSpecificOutput"]["additionalContext"]
+    assert fourth == ""
+
+
+async def test_human_prompt_resets_the_send_budget(vault: Path) -> None:
+    _enable(vault)
+    async with peer(vault, "claude-code") as b, peer(vault, "agy-test", AGY_META) as a:
+        await b.hook("UserPromptSubmit", prompt="hi")
+        target = (await a.ok("messages", action="who"))["sessions"][0]["address"]
+        for _ in range(10):
+            await a.ok("messages", action="send", to=target, body="spam")
+        spent = await a.error("messages", action="send", to=target, body="spam")
+        await a.hook("UserPromptSubmit", prompt="a human typed this", session="conv-agy")
+        later = await a.ok("messages", action="send", to=target, body="again")
+
+    assert "budget" in spent
+    assert later["recipients"] == [target]
+
+
+async def test_copilot_hook_gets_the_full_body(vault: Path) -> None:
+    _enable(vault)
+    async with peer(vault, "agy-test", AGY_META) as a, peer(vault, "copilot-cli") as c:
+        await c.hook("UserPromptSubmit", prompt="hi", session="cop-1")
+        target = (await a.ok("messages", action="who"))["sessions"][0]["address"]
+        await a.ok("messages", action="send", to=target, body="secret-free text")
+        got = json.loads(await c.hook("PostToolBatch", session="cop-1"))
+
+    assert "secret-free text" in got["hookSpecificOutput"]["additionalContext"]
+
+
+async def test_message_with_a_secret_is_refused(vault: Path) -> None:
+    _enable(vault)
+    async with peer(vault, "claude-code") as b, peer(vault, "agy-test", AGY_META) as a:
+        await b.hook("UserPromptSubmit", prompt="hi")
+        target = (await a.ok("messages", action="who"))["sessions"][0]["address"]
+        err = await a.error(
+            "messages", action="send", to=target, body="key AKIAIOSFODNN7EXAMPLE here"
+        )
+
+    assert err.startswith("invalid_argument:")
+
+
+@pytest.mark.parametrize(
+    ("config_dir", "account"),
+    [
+        (None, "default"),
+        ("", "default"),
+        ("/home/x/.claude", "default"),
+        ("/home/x/.claude-proton", "proton"),
+        ("/home/x/.claude-gmail2/", "gmail2"),
+        ("/home/x/custom", "custom"),
+    ],
+)
+def test_account_comes_from_the_claude_config_dir(
+    monkeypatch: pytest.MonkeyPatch, config_dir: str | None, account: str
+) -> None:
+    from episteme.tools.messages import claude_account
+
+    if config_dir is None:
+        monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    else:
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", config_dir)
+
+    assert claude_account() == account

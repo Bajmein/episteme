@@ -385,3 +385,19 @@ async def test_file_modes_do_not_change_the_tracked_session_ids(
     await server.call_tool("context", args)
 
     assert store.IDS == {"session": "s1", "project_dir": "/before"}
+
+
+async def test_messages_mode_answers_empty_when_messaging_is_off(vault: Path) -> None:
+    async with mcp_client(vault) as c:
+        is_error, text = await c.call(
+            "context", mode="messages", hook_event="Stop", session="s-off"
+        )
+
+    assert (is_error, text) == (False, "")
+
+
+async def test_unknown_context_mode_lists_messages(vault: Path) -> None:
+    async with mcp_client(vault) as c:
+        text = await c.error("context", mode="nope")
+
+    assert "messages" in text
