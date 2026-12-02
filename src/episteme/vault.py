@@ -421,6 +421,7 @@ def _dir_mtime(base: Path) -> int | None:
 
 
 LOCK_WAIT_SECONDS = 30  # Windows only: POSIX flock waits as long as it takes
+REPLACE_WAIT_SECONDS = 2  # Windows only: another process reading the note blocks os.replace
 
 
 def _lock_file(fh: IO[bytes]) -> bool:
@@ -455,6 +456,19 @@ def _unlock_file(fh: IO[bytes]) -> None:
         import fcntl
 
         fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+def _replace(src: str, dst: Path) -> None:
+    """``os.replace``, retried on Windows while another process has ``dst`` open."""
+    deadline = time.monotonic() + REPLACE_WAIT_SECONDS
+    while True:
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if sys.platform != "win32" or time.monotonic() > deadline:
+                raise
+            time.sleep(0.05)
 
 
 class Vault:
@@ -621,7 +635,7 @@ class Vault:
         """Write ``text`` to ``rel`` through a temporary file in the same folder."""
         path, tmp = self._stage(rel, text)
         try:
-            os.replace(tmp, path)
+            _replace(tmp, path)
         except BaseException:
             if os.path.exists(tmp):
                 os.unlink(tmp)
