@@ -273,10 +273,14 @@ def test_reply_terms_only_follow_a_message_with_content(engine: Engine) -> None:
     text, _ = prompting.recall(engine, "Sí lo hice, pero sale esto", "fabrik", st, set())
     assert second in text
 
+    prompting.keep_reply(st, "Mira `blarvnax.toml`.")
+
+    assert prompting.recall(engine, "Responde solo OK.", "fabrik", st, set()) == ("", [])
+    assert st.reply_terms == []
+
     prompting.recall(engine, "OK", "fabrik", st, set())
     prompting.keep_reply(st, "Mira `blarvnax.toml`.")
 
-    assert prompting.recall(engine, "OK", "fabrik", st, set()) == ("", [])
     assert st.reply_terms == []
 
 
@@ -363,7 +367,10 @@ async def test_integration_stop_keeps_reply_for_next_recall(vault: Path) -> None
         made = await c.ok(
             "remember", type="decision", title="Zorbflux dicta el formato", body="Sin más."
         )
-        await c.ok("context", mode="welcome", session="st", prompt="hola mundo")
+        await c.ok(
+            "remember", type="decision", title="Quuxplorer dicta el correo", body="Sin más."
+        )
+        await c.ok("context", mode="welcome", session="st", prompt="sobre quuxplorer")
 
         stop = await c.ok(
             "context",
