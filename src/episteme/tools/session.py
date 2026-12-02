@@ -217,7 +217,7 @@ def _gate(args: _Args, hook: _Hook) -> str:
     if not text:
         return ""
     # SessionStart(compact) comes before PostCompact: restore learns of the block from here.
-    sessions.mark_compact_asked(hook.session or sessions.IDS.get("session"))
+    sessions.mark_compact_asked(sessions.IDS.get("session"))
     return hookmode.render_instructions(text)
 
 
