@@ -423,9 +423,15 @@ def _deliver(conn: sqlite3.Connection, db: MessagesDb, key: str) -> str:
 def _poll(conn: sqlite3.Connection, db: MessagesDb, key: str, token: str) -> int:
     deadline = time.monotonic() + WAIT_LIMIT
     while time.monotonic() < deadline:
-        if _lease(conn, key) != token:
-            return 0
-        text = _deliver(conn, db, key) if pending(db, key) else ""
+        try:
+            holder = _lease(conn, key)
+            if holder not in (None, token):  # another waiter of the session took over
+                return 0
+            if holder is None:  # the server's cleanup removed it: take it again
+                _claim(conn, key, token)
+            text = _deliver(conn, db, key) if pending(db, key) else ""
+        except sqlite3.OperationalError:  # locked for longer than busy_timeout: try again
+            text = ""
         if text:
             print(text, file=sys.stderr)
             return 2
