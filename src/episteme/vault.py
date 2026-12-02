@@ -54,6 +54,10 @@ SESSION_KEYS = (
 )
 PLAN_KEYS = ("archive_days",)
 RECALL_KEYS = ("groups", "ignore", "private")
+MESSAGES_KEYS = ("enabled", "projects", "isolated", "expire_hours", "agy_wait_seconds")
+DEFAULT_EXPIRE_HOURS = 24
+DEFAULT_AGY_WAIT_SECONDS = 600
+MAX_AGY_WAIT_SECONDS = 840  # the agy Stop hook times out at 900 s
 
 
 @dataclass
@@ -104,6 +108,17 @@ class Recall:
     private: frozenset[str] = frozenset()
 
 
+@dataclass(frozen=True)
+class Messages:
+    """``[messages]``: opt-in messaging between agent sessions (disabled by default)."""
+
+    enabled: bool = False
+    projects: tuple[str, ...] = ()
+    isolated: tuple[str, ...] = ()
+    expire_hours: int = DEFAULT_EXPIRE_HOURS
+    agy_wait_seconds: int = DEFAULT_AGY_WAIT_SECONDS
+
+
 @dataclass
 class Config:
     zones: list[Zone] = field(default_factory=list)
@@ -112,6 +127,7 @@ class Config:
     session: Session = field(default_factory=Session)
     plans: Plans = field(default_factory=Plans)
     recall: Recall = field(default_factory=Recall)
+    messages: Messages = field(default_factory=Messages)
 
 
 def _table(data: dict, name: str, allowed: tuple[str, ...]) -> dict:
@@ -244,6 +260,28 @@ def _load_recall(data: dict) -> Recall:
     )
 
 
+def _names(table: dict, key: str) -> tuple[str, ...]:
+    """``[messages] <key>`` as a tuple of non-empty texts, or raise StartupError."""
+    value = table.get(key, [])
+    if not isinstance(value, list) or not all(map(_is_name, value)):
+        raise StartupError(f"[messages] {key} must be a list of non-empty texts.")
+    return tuple(value)
+
+
+def _load_messages(data: dict) -> Messages:
+    table = _table(data, "messages", MESSAGES_KEYS)
+    wait = _int_min0(table, "messages", "agy_wait_seconds", DEFAULT_AGY_WAIT_SECONDS)
+    if wait > MAX_AGY_WAIT_SECONDS:
+        raise StartupError(f"[messages] agy_wait_seconds must be at most {MAX_AGY_WAIT_SECONDS}.")
+    return Messages(
+        enabled=_flag(table, "messages", "enabled", False),
+        projects=_names(table, "projects"),
+        isolated=_names(table, "isolated"),
+        expire_hours=_int_min1(table, "messages", "expire_hours", DEFAULT_EXPIRE_HOURS),
+        agy_wait_seconds=wait,
+    )
+
+
 def _with_recall_groups(text: str, groups: list[list[str]]) -> str:
     """``text`` (episteme.toml) with ``[recall] groups`` set; no groups drops the key."""
     doc = tomlkit.parse(text)
@@ -363,6 +401,7 @@ def load_config(root: Path) -> Config:
         _load_session(data),
         _load_plans(data),
         _load_recall(data),
+        _load_messages(data),
     )
 
 
