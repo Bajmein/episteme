@@ -17,6 +17,7 @@ from episteme.vault import (
     READ_WRITE,
     Backup,
     Maintenance,
+    Messages,
     Plans,
     Recall,
     Vault,
@@ -127,6 +128,47 @@ def test_recall_groups_load_when_valid(vault: Path) -> None:
 )
 def test_bad_recall_config_stops_startup(vault: Path, extra: str, needle: str) -> None:
     _append_config(vault, extra)
+
+    with pytest.raises(StartupError, match=needle):
+        load_config(vault)
+
+
+def test_messages_default_to_disabled(vault: Path) -> None:
+    cfg = load_config(vault)
+
+    assert cfg.messages == Messages()
+    assert not cfg.messages.enabled
+    assert cfg.messages.expire_hours == 24
+    assert cfg.messages.agy_wait_seconds == 600
+
+
+def test_messages_load_when_valid(vault: Path) -> None:
+    _append_config(
+        vault,
+        '[messages]\nenabled = true\nprojects = ["episteme"]\nisolated = ["claude-work"]\n'
+        "expire_hours = 6\nagy_wait_seconds = 840",
+    )
+
+    cfg = load_config(vault)
+
+    assert cfg.messages == Messages(True, ("episteme",), ("claude-work",), 6, 840)
+
+
+@pytest.mark.parametrize(
+    ("extra", "needle"),
+    [
+        ('enabled = "yes"', "enabled must be true or false"),
+        ('projects = "episteme"', "projects must be a list"),
+        ('isolated = ["claude-work", ""]', "isolated must be a list"),
+        ("expire_hours = 0", "expire_hours must be an integer >= 1"),
+        ("expire_hours = true", "expire_hours must be an integer >= 1"),
+        ("agy_wait_seconds = -1", "agy_wait_seconds must be an integer >= 0"),
+        ("agy_wait_seconds = 841", "agy_wait_seconds must be at most 840"),
+        ("wait = 3", 'unknown key "wait"'),
+    ],
+)
+def test_bad_messages_config_stops_startup(vault: Path, extra: str, needle: str) -> None:
+    _append_config(vault, "[messages]\n" + extra)
 
     with pytest.raises(StartupError, match=needle):
         load_config(vault)
