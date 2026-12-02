@@ -9,6 +9,7 @@ from conftest import mcp_client
 
 from episteme import memory
 from episteme.engine import Engine
+from episteme.memory.schema import NoteFile
 
 pytestmark = pytest.mark.anyio
 
@@ -108,3 +109,47 @@ def test_notice_fits_with_a_long_project_name(vault: Path, monkeypatch: pytest.M
     assert len(text) <= 4000
     assert text.splitlines()[-1].startswith("(+")
     assert f'search(project="{project}"' in text.splitlines()[-1]
+
+
+def _status(engine: Engine, path: str) -> str:
+    return NoteFile(engine, path).fm["status"]
+
+
+def test_next_session_reminder_comes_first_and_is_archived(engine: Engine) -> None:
+    path = memory.remember(engine, "reminder", "Revisar el lote", "Mirar el PR.")["path"]
+
+    text, entries = memory.welcome(engine, "fabrik", next_session=True)
+
+    lines = text.splitlines()
+    assert lines[1] == "Para esta sesión:"
+    assert lines[2] == f"- Revisar el lote ({path})"
+    assert entries[0] == {"path": path, "score": None, "kind": "reminder"}
+    assert _status(engine, path) == "archived"
+
+
+def test_next_session_reminder_hidden_without_flag(engine: Engine) -> None:
+    path = memory.remember(engine, "reminder", "Revisar el lote", "Mirar el PR.")["path"]
+
+    text, _ = memory.welcome(engine, "fabrik")
+
+    assert "Para esta sesión:" not in text
+    assert _status(engine, path) == "active"
+
+
+def test_next_session_reminder_that_does_not_fit_stays_active(engine: Engine) -> None:
+    paths = [
+        memory.remember(
+            engine, "reminder", f"Pendiente número {i} {'x' * 150}", "Hacer algo.", force=True
+        )["path"]
+        for i in range(30)
+    ]
+
+    text, entries = memory.welcome(engine, "fabrik", next_session=True)
+
+    shown = {e["path"] for e in entries} & set(paths)
+    left = [p for p in paths if p not in shown]
+    assert len(text) <= 4000
+    assert shown and left
+    assert all(_status(engine, p) == "active" for p in left)
+    assert all(_status(engine, p) == "archived" for p in shown)
+    assert f"+{len(left)} recordatorios no caben aquí" in text.splitlines()[-1]

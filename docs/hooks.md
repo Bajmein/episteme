@@ -112,7 +112,7 @@ No hay que hacer nada a mano: los tres hooks de `SessionStart` (`compact|clear`)
 |---|---|
 | El estado de la sesión | Tras una compactación en la que `gate` pidió el bloque, una línea que dice dónde se guarda (su contenido ya está en el resumen), sin extracción. Si no, la nota de `sesiones/<proyecto>/` en uso (sin el resumen, que ya está en el contexto), con la orden de lanzar en segundo plano el agente `episteme:extractor`, que lo pone al día con el transcript (ver [Estado de la sesión](sesion.md)). |
 | La referencia al plan (solo tras `/clear`) | Una línea que apunta a la copia del plan de la tarea en `planes/<proyecto>/` (el plan vigente del proceso, el que enlaza el estado o el más reciente del worktree), para leerla con `read`. La copia la guardó el hook `PreToolUse` con matcher `ExitPlanMode`, que responde siempre vacío y nunca frena `ExitPlanMode` (ver [Planes](planes.md)) |
-| La bienvenida | Normas, recordatorios y las memorias mejor puntuadas del proyecto |
+| La bienvenida | Normas, recordatorios y las memorias mejor puntuadas del proyecto. «Para esta sesión» (los recordatorios sin `due`, que se archivan al mostrarse) sale solo en la primera bienvenida de la sesión, nunca en este reenvío |
 | «De esta sesión» | Hasta 8 memorias que el agente escribió (`remember`, `revise`) o leyó (`read`) antes, primero las escritas; las que ya salen en la bienvenida no se repiten |
 
 La persona ve en el terminal una línea en verde por cada hook que recuperó algo, por ejemplo `SessionStart:clear says: episteme · contexto recuperado tras /clear: 12 memorias del proyecto y 3 de esta sesión` y `episteme · estado de sesión recuperado: «…»`. Con la variable de entorno `NO_COLOR` en el servidor, el texto sale sin color.

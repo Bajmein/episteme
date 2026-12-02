@@ -49,7 +49,7 @@ def test_kind_and_priority_defaults() -> None:
         ({"tags": ["two words"]}, "tag"),
         ({"files": "x.py"}, "files"),
         ({"created": None}, "created"),
-        ({"type": "reminder"}, "due"),
+        ({"type": "reminder", "project": "_shared"}, "due"),
     ],
 )
 def test_validation(fields: dict, word: str) -> None:
@@ -91,9 +91,15 @@ def test_remember_writes_schema(engine: Engine, vault: Path) -> None:
     assert again["path"].endswith("usar-uv-dependencias-2.md")
 
 
+def test_reminder_without_due_is_created_outside_shared(engine: Engine) -> None:
+    res = memory.remember(engine, "reminder", "Revisar el lote", "Mirar el PR.")
+
+    assert res["created"] is True
+
+
 def test_remember_errors(engine: Engine) -> None:
     with pytest.raises(EpistemeError) as err:
-        memory.remember(engine, "reminder", "x", "y")
+        memory.remember(engine, "reminder", "x", "y", project="_shared")
     assert err.value.code == "invalid_schema" and "due" in str(err.value)
     with pytest.raises(EpistemeError) as err:
         memory.remember(engine, "lesson", "x", "y", related=["nothing-here"])

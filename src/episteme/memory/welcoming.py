@@ -5,9 +5,10 @@ from __future__ import annotations
 import datetime as dt
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from episteme.errors import EpistemeError
 from episteme.hookmode import clean_line
 from episteme.index import is_past
-from episteme.memory.schema import UPCOMING_DAYS
+from episteme.memory.schema import UPCOMING_DAYS, NoteFile
 from episteme.memory.scoring import _neg_date, entry_line, welcome_score
 from episteme.vault import today
 
@@ -84,6 +85,21 @@ def _reminder_line(r: Any) -> str:
     return f"- [{r['due']}] {clean_line(r['title'])} ({r['path']})"
 
 
+def _next_session_line(r: Any) -> str:
+    return f"- {clean_line(r['title'])} ({r['path']})"
+
+
+def _archive_shown(engine: Engine, paths: list[str]) -> None:
+    """Archive the next-session reminders just shown; a failure leaves them for the next one."""
+    for path in paths:
+        try:
+            nf = NoteFile(engine, path)
+            nf.set_fields({"status": "archived"})
+            nf.save()
+        except (EpistemeError, OSError):
+            continue
+
+
 def _memory_order(scored: list[tuple[float, Any]], project: str) -> list[tuple[Any, float | None]]:
     """The ranked memories, with the ``_shared`` ones past ``SHARED_MAX`` moved to the end."""
     main: list[tuple[Any, float | None]] = []
@@ -117,6 +133,7 @@ SHARED_MAX = 1  # welcome: most `_shared` memories listed ahead of the project's
 class _Buckets(NamedTuple):
     """The rows of the welcome, split by section."""
 
+    next_session: list[Any]
     overdue: list[Any]
     upcoming: list[Any]
     norms: list[Any]
@@ -130,9 +147,17 @@ def _is_candidate(r: Any, iso: str) -> bool:
     return not is_past(r["valid_until"], iso)
 
 
-def _bucket(rows: list[Any], now: dt.date, upcoming_days: int) -> _Buckets:
-    """Split ``rows`` into overdue and upcoming reminders, norms and scored memories."""
+def _bucket(rows: list[Any], project: str, now: dt.date, upcoming_days: int) -> _Buckets:
+    """Split ``rows`` into next-session, overdue and upcoming reminders, norms and memories."""
     iso = now.isoformat()
+    next_session = sorted(
+        (
+            r
+            for r in rows
+            if r["type"] == "reminder" and not r["due"] and r["project"] == project
+        ),
+        key=lambda r: (r["created"] or "", r["path"]),
+    )
     soon = (now + dt.timedelta(days=upcoming_days)).isoformat()
     reminders = sorted(
         (r for r in rows if r["type"] == "reminder" and r["due"]),
@@ -149,17 +174,26 @@ def _bucket(rows: list[Any], now: dt.date, upcoming_days: int) -> _Buckets:
         ((welcome_score(r, now), r) for r in candidates if r["priority"] != 5),
         key=lambda x: (-x[0], _neg_date(x[1]["created"]), x[1]["path"]),
     )
-    return _Buckets(overdue, upcoming, norms, scored)
+    return _Buckets(next_session, overdue, upcoming, norms, scored)
 
 
 def _fill_page(
-    page: _Page, buckets: _Buckets, project: str, upcoming_days: int, brief: bool = False
+    page: _Page,
+    buckets: _Buckets,
+    project: str,
+    upcoming_days: int,
+    brief: bool = False,
+    next_session: bool = False,
 ) -> None:
-    """List the groups: overdue, norms, then (reserve released) upcoming and memories.
+    """List the groups: next session, overdue, norms, then (reserve released) upcoming and memories.
 
-    ``brief`` stops after the norms.
+    ``brief`` stops after the norms; ``next_session`` is off unless asked.
     """
-    page.missed["reminders"] = page.add_group(
+    shown = buckets.next_session if next_session else []
+    left = page.add_group(
+        [(r, None) for r in shown], "Para esta sesión:", "reminder", _next_session_line
+    )
+    page.missed["reminders"] = left + page.add_group(
         [(r, None) for r in buckets.overdue], "Recordatorios vencidos:", "reminder", _reminder_line
     )
     page.missed["norms"] = page.add_group(
@@ -184,27 +218,34 @@ def welcome(
     project: str | None,
     upcoming_days: int = UPCOMING_DAYS,
     brief: bool = False,
+    next_session: bool = False,
 ) -> tuple[str, list[dict[str, Any]]]:
     """The welcome text (4000 chars max).
 
-    Sections, in order: overdue reminders, "Normas" (every active priority-5 memory, whatever
-    its age), "Vencen pronto" (reminders due within ``upcoming_days``) and "Memorias" (the
-    ``RANKED_MAX`` best by score, without the norms already listed); ``brief`` (the resend
-    after a compaction) keeps only the first two. At most ``SHARED_MAX`` of those are
-    ``_shared`` ones (when the project is not ``_shared``); the extra ``_shared`` memories only
-    fill the slots left once the others are listed. A reserve of ``max(WELCOME_RESERVE, longest
-    notice for the project)`` characters is held back: if an overdue reminder or a priority-5
-    norm did not fit, a last line says how many were left out; otherwise the reserve goes back
-    to the memories.
+    Sections, in order: "Para esta sesión" (only with ``next_session``: the project's active
+    reminders without due, oldest first), overdue reminders, "Normas" (every active priority-5
+    memory, whatever its age), "Vencen pronto" (reminders due within ``upcoming_days``) and
+    "Memorias" (the ``RANKED_MAX`` best by score, without the norms already listed); ``brief``
+    (the resend after a compaction) keeps only the first sections up to the norms. The
+    reminders listed under "Para esta sesión" are archived (``status: archived``) once shown;
+    those that did not fit stay active and count as left-out reminders. At most ``SHARED_MAX``
+    of the memories are ``_shared`` ones (when the project is not ``_shared``); the extra
+    ``_shared`` memories only fill the slots left once the others are listed. A reserve of
+    ``max(WELCOME_RESERVE, longest notice for the project)`` characters is held back: if a
+    reminder or a priority-5 norm did not fit, a last line says how many were left out;
+    otherwise the reserve goes back to the memories.
     """
     project = engine.need_project(project)
     now = today()
     rows = engine.index.memories("project in (?, '_shared') and status = 'active'", (project,))
-    buckets = _bucket(rows, now, upcoming_days)
+    buckets = _bucket(rows, project, now, upcoming_days)
     header = f"episteme · memoria de {project}"
     reserve = max(WELCOME_RESERVE, len(welcome_notice(project, 99999, 99999)) + 1)
     page = _Page(header, 4000 - len(header) - 1 - reserve, reserve)
-    _fill_page(page, buckets, project, upcoming_days, brief)
+    _fill_page(page, buckets, project, upcoming_days, brief, next_session)
+    if next_session:
+        waiting = {r["path"] for r in buckets.next_session}
+        _archive_shown(engine, [e["path"] for e in page.entries if e["path"] in waiting])
     missed = any(page.missed.values())
     if not page.entries and not missed:
         return "", []

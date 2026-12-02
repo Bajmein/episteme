@@ -4,6 +4,10 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+### Añadido
+
+- Un `reminder` sin `due` es para la próxima sesión del proyecto: sale una sola vez, en la sección «Para esta sesión» de su primera bienvenida (nunca en un reenvío tras compactar o `/clear`), y se archiva al mostrarse; si no cabe, queda para la siguiente. En `_shared` sigue exigiendo `due`. `/episteme:reminder` sin fecha crea uno así (#108).
+
 ## [0.26.0] - 2026-12-02
 
 ### Corregido

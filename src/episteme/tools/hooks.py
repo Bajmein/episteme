@@ -100,7 +100,9 @@ def _register_context(server: MCPServer, engine: Engine, store: maintenance.Stor
         compact|clear, only overdue reminders and norms after compact, followed by up to 8
         memories the agent wrote or read before it, kind "trail", and with a coloured
         systemMessage telling the person what was recovered).
-        The first welcome of a session also names, in one line, the newest active session
+        The first welcome of a session with session (not a resend) opens with "Para esta
+        sesión": the project's reminders without due, shown once and then archived (those that
+        do not fit stay for the next session). It also names, in one line, the newest active session
         state a previous session left in the worktree of project_dir, without loading it.
         With session, later calls add: overdue reminders every 10 messages; with prompt, up
         to 5 memories whose title, tags or keywords hold a rare word of the message or of the
@@ -305,8 +307,11 @@ def _greet(call: _Call, prompt: str | None, source: str | None) -> str:
     st, welcomed, resend = turn.state, turn.welcomed, turn.resend
     out = _Blocks()
     if welcomed:
-        _head_block(engine, project, turn, out, brief=resend and source == "compact")
-        if turn.fresh and not resend:
+        first = turn.fresh and not resend
+        _head_block(
+            engine, project, turn, out, brief=resend and source == "compact", next_session=first
+        )
+        if first:
             out.blocks.append(_previous_state_line(engine, project, call))
     elif st.prompts - st.reminded_at >= prompting.REMIND_EVERY:
         out.add(*prompting.overdue_block(engine, project), st)
@@ -345,9 +350,16 @@ class _Blocks:
         return {e["path"] for e in self.entries}
 
 
-def _head_block(engine: Engine, project: str, turn: _Turn, out: _Blocks, brief: bool) -> None:
-    """Add the welcome (``brief``: overdue reminders and norms only), then the maintenance note."""
-    out.add(*memory.welcome(engine, project, brief=brief), turn.state)
+def _head_block(
+    engine: Engine, project: str, turn: _Turn, out: _Blocks, brief: bool, next_session: bool
+) -> None:
+    """Add the welcome (``brief``: up to the norms only), then the maintenance note.
+
+    ``next_session`` lists (and archives) the reminders left for this session.
+    """
+    out.add(
+        *memory.welcome(engine, project, brief=brief, next_session=next_session), turn.state
+    )
     if turn.note:
         out.blocks.append(turn.note)
 
