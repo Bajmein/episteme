@@ -21,7 +21,7 @@ sqlite3 <vault>/.index/activity.db "select at, tool, hook_event, ok, ms from cal
 sqlite3 <vault>/.index/activity.db "select tool, count(*) from calls where at >= date('now') group by tool"
 ```
 
-El índice vive en `<vault>/.index/index.db`: es una caché que se reconstruye sola. Junto a él, `.index/maintenance.db` guarda cuándo corrió cada tarea de mantención y qué cambió (no se reconstruye). En Linux y macOS, `.index/` se crea con permisos 0700 y sus bases con 0600 (en Windows no aplica). Añade `.index/` al `.gitignore` del vault. Dentro está también `.index/docs-inbox/<suite>/`, la bandeja donde `docs_check.py` deja las páginas descargadas hasta que `docs(action="write")` las toma con `body_ref`; no es caché del índice. `revise` toma un bloqueo en `.index/write.lock`, que tampoco es caché.
+El índice vive en `<vault>/.index/index.db`: es una caché que se reconstruye sola. Junto a él, `.index/maintenance.db` guarda cuándo corrió cada tarea de mantención y qué cambió (no se reconstruye), y `.index/messages.db` los mensajes entre sesiones de agentes (solo con `[messages] enabled = true`; sesiones, mensajes, entregas y presupuesto anti-bucle; tampoco se reconstruye, y su esquema solo crece con migraciones aditivas porque varias versiones de episteme comparten `.index/`). En Linux y macOS, `.index/` se crea con permisos 0700 y sus bases con 0600 (en Windows no aplica). Añade `.index/` al `.gitignore` del vault. Dentro está también `.index/docs-inbox/<suite>/`, la bandeja donde `docs_check.py` deja las páginas descargadas hasta que `docs(action="write")` las toma con `body_ref`; no es caché del índice. `revise` toma un bloqueo en `.index/write.lock`, que tampoco es caché.
 
 ## `episteme.toml`
 
@@ -68,9 +68,17 @@ archive_expired = false  # archiva las memorias con valid_until pasado
 [backup]                 # opcional; sin dir no hay backup
 dir = '/ruta/absoluta/fuera/del/vault'   # entre comillas simples, también en Windows
 keep = 14                # copias que se conservan (entra también .index/messages.db, si existe)
+
+[messages]               # opcional; sin esta sección (o con enabled = false) no hay mensajería
+enabled = false          # true activa la mensajería entre sesiones de agentes
+projects = []            # proyectos que participan; vacío = todos
+isolated = []            # prefijos de cliente aislados, p. ej. ["claude-work"]
+expire_hours = 24        # una entrega sin leer vence a las N horas (entero >= 1)
+agy_wait_seconds = 600   # ventana del Stop de agy; 0 = no esperar; máximo 840
 ```
 
 - `[maintenance]`, `[backup]`, `[session]`, `[plans]` y `[recall]` rechazan claves desconocidas. `every_days`, `keep` y `archive_days` son enteros >= 1 y `nudge_every`, un entero >= 0; `notify`, `archive_expired`, `extract` y `compact_state`, booleanos (`block_manual_compact` ya no existe desde 0.19: bórrala si sigue ahí); `[backup]` exige un `dir` absoluto fuera del vault. `[recall] groups` es una lista de grupos de 2 proyectos o más (textos no vacíos, sin `_shared`, que siempre entra); si un proyecto está en varios grupos, ve la unión. `[recall] ignore` es una lista de palabras sueltas (las tildes y mayúsculas no importan; «wp-connector» son dos palabras y no vale). `[recall] private` es una lista de proyectos que no pueden entrar en ningún grupo (por ejemplo, uno con datos confidenciales): un grupo que nombra uno impide arrancar.
+- `[messages]` rechaza claves desconocidas. `enabled` es un booleano; `projects` e `isolated`, listas de textos no vacíos; `expire_hours`, un entero >= 1; `agy_wait_seconds`, un entero entre 0 y 840 (el hook de agy caduca a los 900 s). Sin `enabled = true` no hay mensajes. Un cliente de `isolated` (`claude-<cuenta>`, `agy` o `copilot`) solo habla con su mismo cliente, en los dos sentidos; `projects` limita los proyectos destino. La base `.index/messages.db` guarda sesiones, mensajes y entregas: los mensajes y sesiones de más de 90 días se borran al abrirla.
 - Con `[recall] groups`, el recall por mensaje busca en el proyecto, en los otros proyectos de su grupo y en `_shared`, y mide en todo ese alcance qué palabras son poco frecuentes. De los otros proyectos entran como mucho 2 de las 5 memorias, con el proyecto en su línea (`- [decision p4 · filial-norte] …`). La bienvenida, `task` y `surface` no usan los grupos. El tool `recall` lista y cambia `groups` sin editar el archivo a mano: conserva el resto, rechaza los proyectos de `private` y nunca cambia esa lista, que solo edita la persona. El cambio vale en el acto en la sesión que lo hizo y en las otras abiertas desde la siguiente.
 - Con `[recall] ignore`, el recall por mensaje no usa esas palabras, ni del mensaje ni de la respuesta anterior del agente. La lista la propone `uv run scripts/measure_prompt_recall.py --vault … --suggest` (ver [Desarrollo](desarrollo.md#medir-qué-trae-el-recall-por-mensaje)). Vale desde la sesión siguiente, porque `episteme.toml` se lee al arrancar.
 - `mode` es `read-only`, `read-write`, `memory`, `docs`, `session` o `plan`. Un valor distinto o una zona repetida impiden arrancar.
