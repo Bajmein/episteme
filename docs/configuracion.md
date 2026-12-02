@@ -67,7 +67,7 @@ archive_expired = false  # archiva las memorias con valid_until pasado
 
 [backup]                 # opcional; sin dir no hay backup
 dir = '/ruta/absoluta/fuera/del/vault'   # entre comillas simples, también en Windows
-keep = 14                # copias que se conservan
+keep = 14                # copias que se conservan (entra también .index/messages.db, si existe)
 ```
 
 - `[maintenance]`, `[backup]`, `[session]`, `[plans]` y `[recall]` rechazan claves desconocidas. `every_days`, `keep` y `archive_days` son enteros >= 1 y `nudge_every`, un entero >= 0; `notify`, `archive_expired`, `extract` y `compact_state`, booleanos (`block_manual_compact` ya no existe desde 0.19: bórrala si sigue ahí); `[backup]` exige un `dir` absoluto fuera del vault. `[recall] groups` es una lista de grupos de 2 proyectos o más (textos no vacíos, sin `_shared`, que siempre entra); si un proyecto está en varios grupos, ve la unión. `[recall] ignore` es una lista de palabras sueltas (las tildes y mayúsculas no importan; «wp-connector» son dos palabras y no vale). `[recall] private` es una lista de proyectos que no pueden entrar en ningún grupo (por ejemplo, uno con datos confidenciales): un grupo que nombra uno impide arrancar.

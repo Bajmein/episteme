@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import sqlite3
 import tarfile
 from pathlib import Path
 
@@ -74,3 +75,45 @@ def test_failure_leaves_no_temp(
     with pytest.raises(OSError, match="disk full"):
         backup.run(Vault(vault), dest, keep=2)
     assert list(dest.iterdir()) == []
+
+
+def _messages_db(vault: Path, rows: list[str]) -> Path:
+    db = vault / ".index" / "messages.db"
+    db.parent.mkdir(exist_ok=True)
+    con = sqlite3.connect(db)
+    with con:
+        con.execute("CREATE TABLE IF NOT EXISTS messages (body TEXT)")
+        con.executemany("INSERT INTO messages VALUES (?)", [(r,) for r in rows])
+    con.close()
+    return db
+
+
+def test_messages_db_is_archived_as_a_valid_sqlite_copy(vault: Path, tmp_path: Path) -> None:
+    _messages_db(vault, ["hola", "chao"])
+
+    out = backup.run(Vault(vault), tmp_path / "bk", keep=3)
+
+    assert out is not None
+    assert ".index/messages.db" in _names(out)
+    with tarfile.open(out, "r:gz") as tar:
+        tar.extract(".index/messages.db", tmp_path / "restored", filter="data")
+    con = sqlite3.connect(tmp_path / "restored" / ".index" / "messages.db")
+    assert con.execute("SELECT body FROM messages ORDER BY rowid").fetchall() == [
+        ("hola",),
+        ("chao",),
+    ]
+    con.close()
+    assert list((tmp_path / "bk").glob(f"{backup.TMP_PREFIX}*")) == []
+
+
+def test_change_only_in_messages_db_creates_new_archive(vault: Path, tmp_path: Path) -> None:
+    _messages_db(vault, ["uno"])
+    first = backup.run(Vault(vault), tmp_path / "bk", keep=3, now=_at(1))
+    assert backup.run(Vault(vault), tmp_path / "bk", keep=3, now=_at(2)) is None
+
+    _messages_db(vault, ["dos"])
+    second = backup.run(Vault(vault), tmp_path / "bk", keep=3, now=_at(3))
+
+    assert first is not None
+    assert second is not None
+    assert second != first

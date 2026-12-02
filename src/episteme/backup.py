@@ -5,10 +5,13 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import os
+import sqlite3
 import stat
 import tarfile
 import tempfile
 import time
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 
 from episteme.vault import CONFIG_FILE, DOCS, READ_ONLY, Vault
@@ -22,6 +25,7 @@ TMP_PREFIX = ".episteme-backup-"
 TMP_GLOB = f"{TMP_PREFIX}*.tmp"
 # Docs zones hold third-party pages that /episteme-docs:docs can download again.
 SKIPPED_MODES = (READ_ONLY, DOCS)
+MESSAGES_DB = ".index/messages.db"
 
 
 def _members(vault: Vault) -> list[tuple[str, os.stat_result]]:
@@ -38,25 +42,51 @@ def _members(vault: Vault) -> list[tuple[str, os.stat_result]]:
     return sorted(found, key=lambda item: item[0])
 
 
-def _seal(members: list[tuple[str, os.stat_result]]) -> str:
+@contextmanager
+def _messages_snapshot(vault: Vault, dest: Path) -> Generator[Path | None]:
+    """Consistent copy of ``messages.db`` (SQLite online backup) in ``dest``; None if absent."""
+    src = vault.root / MESSAGES_DB
+    if not src.is_file():
+        yield None
+        return
+    fd, tmp_name = tempfile.mkstemp(dir=dest, prefix=TMP_PREFIX, suffix=".tmp")
+    os.close(fd)
+    tmp = Path(tmp_name)
+    try:
+        source = sqlite3.connect(src)
+        target = sqlite3.connect(tmp)
+        try:
+            source.backup(target)
+        finally:
+            target.close()
+            source.close()
+        yield tmp
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _seal(members: list[tuple[str, os.stat_result]], snapshot: Path | None = None) -> str:
     lines = sorted(f"{rel}\0{st.st_mtime_ns}\0{st.st_size}" for rel, st in members)
+    if snapshot is not None:
+        # Hash of the copy: a fresh connection's data_version never changes, so it cannot tell.
+        lines.append(f"{MESSAGES_DB}\0{hashlib.sha256(snapshot.read_bytes()).hexdigest()}")
     return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()[:SEAL_LENGTH]
 
 
 def run(vault: Vault, dest: Path, keep: int, now: dt.datetime | None = None) -> Path | None:
     """Write a .tar.gz of the writable zones and episteme.toml to dest. None if unchanged."""
     members = _members(vault)
-    seal = _seal(members)
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
 
-    if _unchanged(dest, seal):
-        _rotate(dest, keep)
-        return None
-
-    stamp = (now or dt.datetime.now(dt.UTC)).strftime(STAMP_FORMAT)
-    final = dest / f"{PREFIX}{stamp}-{seal}{SUFFIX}"
-    _write_archive(vault, members, dest, final)
+    with _messages_snapshot(vault, dest) as snapshot:
+        seal = _seal(members, snapshot)
+        if _unchanged(dest, seal):
+            final = None
+        else:
+            stamp = (now or dt.datetime.now(dt.UTC)).strftime(STAMP_FORMAT)
+            final = dest / f"{PREFIX}{stamp}-{seal}{SUFFIX}"
+            _write_archive(vault, members, dest, final, snapshot)
 
     _rotate(dest, keep)
     return final
@@ -69,7 +99,11 @@ def _unchanged(dest: Path, seal: str) -> bool:
 
 
 def _write_archive(
-    vault: Vault, members: list[tuple[str, os.stat_result]], dest: Path, final: Path
+    vault: Vault,
+    members: list[tuple[str, os.stat_result]],
+    dest: Path,
+    final: Path,
+    snapshot: Path | None = None,
 ) -> None:
     """Write the members to a temp file in ``dest`` and move it to ``final``."""
     fd, tmp_name = tempfile.mkstemp(dir=dest, prefix=TMP_PREFIX, suffix=".tmp")
@@ -82,6 +116,8 @@ def _write_archive(
                     tar.add(vault.root / rel, arcname=rel)
                 except FileNotFoundError:
                     continue
+            if snapshot is not None:
+                tar.add(snapshot, arcname=MESSAGES_DB)
         os.replace(tmp, final)
     except BaseException:
         tmp.unlink(missing_ok=True)
