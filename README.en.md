@@ -133,7 +133,7 @@ For some tasks there are shortcuts:
 | :-- | :-- |
 | `/episteme:sesion` | Save where you are (`guardar`) and pick it up (`retomar`) |
 | `/episteme:mantencion` | Review duplicates, contradictions and expired memories with you |
-| `/episteme:reminder <text>` | Leave a reminder for each session |
+| `/episteme:reminder <text>` | Leave a reminder for a date or, without one, for the next session |
 | `/episteme:scaffold` | Create or review `README.md`, `CLAUDE.md`, `CHANGELOG.md`, `.github/`, the rules and `.gitignore` |
 | `/episteme:agy [task]` | Enable agy and hand it tasks |
 | `/episteme:copilot` | Enable Copilot CLI in the project |

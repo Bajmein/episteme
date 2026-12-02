@@ -177,8 +177,9 @@ def _check_optional_dates(fm: dict[str, Any]) -> None:
 
 
 def _check_reminder_due(fm: dict[str, Any]) -> None:
-    if fm.get("type") == "reminder" and fm.get("due") is None:
-        raise schema_error("reminder needs due (YYYY-MM-DD).")
+    """A reminder without due waits for the next session; ``_shared`` has none, so needs due."""
+    if fm.get("type") == "reminder" and fm.get("due") is None and fm.get("project") == "_shared":
+        raise schema_error("reminder in _shared needs due (YYYY-MM-DD).")
 
 
 def _check_string_lists(fm: dict[str, Any]) -> None:

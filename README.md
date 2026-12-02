@@ -130,7 +130,7 @@ Para algunas tareas hay atajos:
 | :-- | :-- |
 | `/episteme:sesion` | Guardar en qué estás (`guardar`) y retomarlo (`retomar`) |
 | `/episteme:mantencion` | Revisar contigo duplicados, contradicciones y vencidas |
-| `/episteme:reminder <texto>` | Dejar un recordatorio para cada sesión |
+| `/episteme:reminder <texto>` | Dejar un recordatorio para una fecha o, sin fecha, para la próxima sesión |
 | `/episteme:scaffold` | Crear o revisar `README.md`, `CLAUDE.md`, `CHANGELOG.md`, `.github/`, las reglas y `.gitignore` |
 | `/episteme:agy [tarea]` | Activar agy y pasarle tareas |
 | `/episteme:copilot` | Activar Copilot CLI en el proyecto |

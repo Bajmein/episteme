@@ -54,6 +54,87 @@ async def test_welcome_before_due_date(vault: Path) -> None:
         assert "Recordatorios vencidos" not in res["text"]
 
 
+NEXT = "Para esta sesión:"
+
+
+async def test_reminder_without_due_shows_once_in_the_next_session(vault: Path) -> None:
+    async with mcp_client(vault, today="2026-10-22") as c:
+        made = await c.ok("remember", type="reminder", title="Revisar el lote", body="Mirar el PR.")
+
+        first = await c.ok("context", mode="welcome", session="s2")
+        later = await c.ok("context", mode="welcome", session="s3")
+        note = await c.ok("read", note=made["path"])
+
+        assert first["text"].splitlines()[1] == NEXT
+        assert f"- Revisar el lote ({made['path']})" in first["text"]
+        assert NEXT not in later["text"]
+        assert "archived" in json.dumps(note)
+
+
+async def test_reminder_without_due_not_shown_on_resend(vault: Path) -> None:
+    async with mcp_client(vault, today="2026-10-22") as c:
+        made = await c.ok("remember", type="reminder", title="Revisar el lote", body="Mirar el PR.")
+
+        ok, out = await c.call(
+            "context", mode="welcome", session="s2", hook_event="SessionStart", source="clear"
+        )
+        note = await c.ok("read", note=made["path"])
+
+        assert ok is False
+        assert NEXT not in out
+        assert "archived" not in json.dumps(note)
+
+
+async def test_reminder_without_due_cannot_move_to_shared(vault: Path) -> None:
+    async with mcp_client(vault, today="2026-10-22") as c:
+        made = await c.ok("remember", type="reminder", title="Revisar el lote", body="Mirar el PR.")
+
+        err = await c.error(
+            "revise", note=made["path"], action="set", fields={"project": "_shared"}
+        )
+
+        assert "invalid_schema" in err and "due" in err
+
+
+async def test_reminder_without_due_not_shown_after_compact(vault: Path) -> None:
+    async with mcp_client(vault, today="2026-10-22") as c:
+        made = await c.ok("remember", type="reminder", title="Revisar el lote", body="Mirar el PR.")
+
+        ok, out = await c.call(
+            "context", mode="welcome", session="s2", hook_event="SessionStart", source="compact"
+        )
+        note = await c.ok("read", note=made["path"])
+
+        assert ok is False
+        assert NEXT not in out
+        assert "archived" not in json.dumps(note)
+
+
+async def test_reminder_without_due_not_shown_without_session(vault: Path) -> None:
+    async with mcp_client(vault, today="2026-10-22") as c:
+        made = await c.ok("remember", type="reminder", title="Revisar el lote", body="Mirar el PR.")
+
+        res = await c.ok("context", mode="welcome")
+        note = await c.ok("read", note=made["path"])
+
+        assert NEXT not in res["text"]
+        assert "archived" not in json.dumps(note)
+
+
+async def test_reminder_without_due_not_in_periodic_overdue_block(vault: Path) -> None:
+    async with mcp_client(vault, today="2026-10-22") as c:
+        await c.ok("context", mode="welcome", session="s1")
+        await c.ok("remember", type="reminder", title="Revisar el lote", body="Mirar el PR.")
+
+        texts = [
+            (await c.ok("context", mode="welcome", session="s1", prompt=f"mensaje {i}"))["text"]
+            for i in range(11)
+        ]
+
+        assert any("recordatorios vencidos" in t for t in texts)
+        assert not any("Revisar el lote" in t for t in texts)
+
+
 async def test_case10_surface_and_constraints(vault: Path) -> None:
     async with mcp_client(vault) as c:
         mem = await c.ok(

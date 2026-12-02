@@ -71,7 +71,15 @@ _SupersedesArg = Annotated[
     str | None, Field(description="Memory this one replaces; it becomes superseded.")
 ]
 _SourceArg = Annotated[str | None, Field(description="Commit sha or PR.")]
-_DueArg = Annotated[str | None, Field(description="YYYY-MM-DD; required for reminders.")]
+_DueArg = Annotated[
+    str | None,
+    Field(
+        description=(
+            "YYYY-MM-DD. A reminder without due is for the next session: shown once in its "
+            "first welcome, then archived; _shared reminders need it."
+        )
+    ),
+]
 _ValidUntilArg = Annotated[
     str | None, Field(description="YYYY-MM-DD after which the memory no longer holds.")
 ]
