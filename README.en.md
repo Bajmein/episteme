@@ -143,6 +143,8 @@ The skills also load in agy. `/episteme:agy` and `/episteme:copilot` leave welco
 
 When a session opens, episteme tells you if a new version is out, the way Claude Code does with its own ([new version notice](docs/hooks.md#aviso-de-versión-nueva), in Spanish), and brings the project's config (hooks, permissions and the agy and Copilot CLI copies) up to date with the installed plugin ([project sync](docs/hooks.md#puesta-al-día-de-los-proyectos), in Spanish).
 
+If you enable `[messages]` in `episteme.toml`, Claude Code agents can receive messages from other agents even while idle: a waiting hook wakes them when one arrives ([messages between agents](docs/hooks.md#mensajes-entre-agentes-messages), in Spanish). When disabled, it does nothing.
+
 Under the hood, Claude uses 10 tools: search, read, save, correct, review, group projects for recall and others. Each memory has a type (decision, rule, lesson…) and a priority from 1 to 5; priority-5 memories are the rules Claude sees at the start. Detail in [Tools and memories](docs/tools.md#memorias) (in Spanish).
 
 <details>

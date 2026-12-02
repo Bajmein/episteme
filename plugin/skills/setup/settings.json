@@ -32,6 +32,35 @@
               "transcript": "${transcript_path}",
               "hook_event": "${hook_event_name}"
             }
+          },
+          {
+            "type": "mcp_tool",
+            "server": "episteme",
+            "tool": "context",
+            "input": {
+              "mode": "messages",
+              "session": "${session_id}",
+              "agent_id": "${agent_id}",
+              "prompt": "${prompt}",
+              "hook_event": "${hook_event_name}"
+            }
+          }
+        ]
+      }
+    ],
+    "PostToolBatch": [
+      {
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "episteme",
+            "tool": "context",
+            "input": {
+              "mode": "messages",
+              "session": "${session_id}",
+              "agent_id": "${agent_id}",
+              "hook_event": "${hook_event_name}"
+            }
           }
         ]
       }
@@ -47,6 +76,17 @@
               "mode": "welcome",
               "session": "${session_id}",
               "prompt": "${last_assistant_message}",
+              "hook_event": "${hook_event_name}"
+            }
+          },
+          {
+            "type": "mcp_tool",
+            "server": "episteme",
+            "tool": "context",
+            "input": {
+              "mode": "messages",
+              "session": "${session_id}",
+              "agent_id": "${agent_id}",
               "hook_event": "${hook_event_name}"
             }
           }

@@ -28,6 +28,12 @@ plugin (``episteme-sync.py`` next to it: hook copies, templates, settings), file
 adds a line to the same ``systemMessage`` when something changed. A failed sync only goes to
 stderr.
 
+With ``--client claude --wait`` it is the ``Stop`` waiter of the plugin's ``hooks.json``
+(``asyncRewake``): while ``[messages]`` is on it holds a lease in ``messages.db``, and when a
+delivery is ``pending`` it marks it ``notified`` and exits 2 with the notice on stderr, which
+wakes the idle model. It is the only writer outside the server, and only in ``waiters`` and
+``deliveries.state``. A second waiter of the same session makes the first exit 0.
+
 Usage: ``episteme-hook.py --client agy|claude|copilot --event <event>``, with the hook's
 JSON on stdin. It never blocks the client: on any failure it prints ``{}`` and one line on
 stderr. ``/episteme:agy`` and ``/episteme:copilot`` copy it into each project.
@@ -41,11 +47,16 @@ import importlib.util
 import json
 import os
 import re
+import sqlite3
 import subprocess  # nosec B404
 import sys
 import time
+import tomllib
+import uuid
+from contextlib import closing
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
@@ -67,6 +78,9 @@ AGY_HEADLESS_PREFIXES = ("--print=", "--prompt=")
 ANCESTORS = 8  # processes walked up looking for agy
 NOTICE_STYLE = "\x1b[1;32m"
 NOTICE_RESET = "\x1b[0m"
+DEFAULT_EXPIRE_HOURS = 24  # as [messages] expire_hours
+WAIT_POLL = 2  # seconds between the waiter's lease checks
+WAIT_LIMIT = 3 * 3600 + 55 * 60  # the waiter's hook has 4 h (14400 s) in hooks.json
 
 
 def project_root(client: str, data: dict[str, Any]) -> Path | None:
@@ -274,6 +288,170 @@ def _relative(line: str, root: Path) -> str:
     return path.relative_to(root).as_posix() if path.is_relative_to(root) else str(path)
 
 
+class MessagesDb(NamedTuple):
+    """An enabled ``[messages]`` vault: its ``messages.db`` and the expiry of unread deliveries."""
+
+    path: Path
+    expire_hours: int
+
+
+def _read_json(path: Path) -> dict[str, Any]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _registered_args(client: str, root: Path | None) -> list[str]:
+    """The arguments of the project's registered ``episteme`` server, or ``[]``."""
+    if root is None:
+        return []
+    for source in _registrations(client, root):
+        server = (source.get("mcpServers") or {}).get("episteme")
+        if server:
+            return [str(arg) for arg in server.get("args", [])]
+    return []
+
+
+def _registrations(client: str, root: Path) -> tuple[dict[str, Any], ...]:
+    """Config files that may register the server: agy's and Copilot's, or Claude's two."""
+    if client != "claude":
+        return (_read_json(root / CONFIG[client]),)
+    config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home()) / ".claude.json"
+    project = _read_json(config).get("projects", {}).get(str(root), {})
+    return _read_json(root / ".mcp.json"), project
+
+
+def _vault_from(args: list[str]) -> Path:
+    """The vault like ``episteme.__main__.resolve_vault``: ``--vault``, the env, ``~/.episteme``."""
+    for index, arg in enumerate(args):
+        if arg == "--vault" and index + 1 < len(args):
+            return Path(args[index + 1])
+        if arg.startswith("--vault="):
+            return Path(arg.partition("=")[2])
+    return Path(os.environ.get("EPISTEME_VAULT") or Path.home() / ".episteme")
+
+
+def messages_db(root: Path | None, client: str) -> MessagesDb | None:
+    """The project's ``messages.db`` when ``[messages]`` is on and the base exists, else None."""
+    vault = _vault_from(_registered_args(client, root))
+    try:
+        config = tomllib.loads((vault / "episteme.toml").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    section = config.get("messages") or {}
+    path = vault / ".index" / "messages.db"
+    if section.get("enabled") is not True or not path.is_file():
+        return None
+    return MessagesDb(path, int(section.get("expire_hours", DEFAULT_EXPIRE_HOURS)))
+
+
+def _cutoff(db: MessagesDb) -> str:
+    return (datetime.now(UTC) - timedelta(hours=db.expire_hours)).isoformat()
+
+
+def pending(db: MessagesDb, key: str) -> int:
+    """How many unexpired ``pending`` deliveries the session has (read-only, no server)."""
+    query = (
+        "select count(*) from deliveries d join messages m on m.id = d.message_id "
+        "where d.session_key = ? and d.state = 'pending' and m.created >= ?"
+    )
+    try:
+        with closing(sqlite3.connect(f"{db.path.as_uri()}?mode=ro", uri=True, timeout=5)) as conn:
+            return conn.execute(query, (key, _cutoff(db))).fetchone()[0]
+    except sqlite3.Error:
+        return 0
+
+
+def claude_key(session_id: str) -> str:
+    """The store's session key ``claude|<account>|<session_id>`` (see ``Identity.key``)."""
+    name = Path(os.environ.get("CLAUDE_CONFIG_DIR", "")).name
+    account = "default" if name in ("", ".claude") else name.removeprefix(".claude-")
+    return f"claude|{account}|{session_id}"
+
+
+def _lease(conn: sqlite3.Connection, key: str) -> str | None:
+    row = conn.execute("select token from waiters where session_key = ?", (key,)).fetchone()
+    return row[0] if row else None
+
+
+def _claim(conn: sqlite3.Connection, key: str, token: str) -> None:
+    """Take the session's lease: a waiter that finds another token exits."""
+    conn.execute("begin immediate")
+    conn.execute(
+        "insert or replace into waiters (session_key, token, started) values (?, ?, ?)",
+        (key, token, datetime.now(UTC).isoformat()),
+    )
+    conn.execute("commit")
+
+
+def _release(conn: sqlite3.Connection, key: str, token: str) -> None:
+    conn.execute("delete from waiters where session_key = ? and token = ?", (key, token))
+
+
+def _notice(address: str, rows: list[tuple[str, int]]) -> str:
+    """The wake-up line: counts and senders, never a body."""
+    urgent = sum(urgent for _, urgent in rows)
+    senders = ", ".join(dict.fromkeys(sender for sender, _ in rows))
+    head = f"episteme · messages: {len(rows)} new" + (f" ({urgent} urgent)" if urgent else "")
+    text = f'{head} for {address} from {senders}. Call messages(action="inbox").'
+    return text + " Urgent: pause at the next safe point and answer." if urgent else text
+
+
+def _deliver(conn: sqlite3.Connection, db: MessagesDb, key: str) -> str:
+    """Move the session's ``pending`` deliveries to ``notified``; the notice, or "" if none."""
+    conn.execute("begin immediate")
+    try:
+        rows = conn.execute(
+            "select m.id, m.sender, m.urgent from deliveries d "
+            "join messages m on m.id = d.message_id "
+            "where d.session_key = ? and d.state = 'pending' and m.created >= ? order by m.id",
+            (key, _cutoff(db)),
+        ).fetchall()
+        conn.executemany(
+            "update deliveries set state = 'notified', notified_at = ? "
+            "where message_id = ? and session_key = ? and state = 'pending'",
+            [(datetime.now(UTC).isoformat(), row[0], key) for row in rows],
+        )
+        found = conn.execute("select address from sessions where key = ?", (key,)).fetchone()
+    finally:
+        conn.execute("commit")
+    return _notice(found[0] if found else key, [(row[1], row[2]) for row in rows]) if rows else ""
+
+
+def _poll(conn: sqlite3.Connection, db: MessagesDb, key: str, token: str) -> int:
+    deadline = time.monotonic() + WAIT_LIMIT
+    while time.monotonic() < deadline:
+        if _lease(conn, key) != token:
+            return 0
+        text = _deliver(conn, db, key) if pending(db, key) else ""
+        if text:
+            print(text, file=sys.stderr)
+            return 2
+        time.sleep(WAIT_POLL)
+    return 0
+
+
+def wait(data: dict[str, Any]) -> int:
+    """Claude's ``Stop`` waiter: exit 2 with the notice when a message arrives, else 0.
+
+    It is the only writer outside the server: ``waiters`` and ``deliveries.state``.
+    """
+    root = Path(data["cwd"]) if data.get("cwd") else None
+    db = messages_db(root, "claude")
+    if not db or not data.get("session_id"):
+        return 0
+    key, token = claude_key(data["session_id"]), uuid.uuid4().hex
+    with closing(sqlite3.connect(db.path, timeout=5, isolation_level=None)) as conn:
+        conn.execute("pragma busy_timeout = 5000")
+        _claim(conn, key, token)
+        try:
+            return _poll(conn, db, key, token)
+        finally:
+            _release(conn, key, token)
+
+
 def run(client: str, event: str, data: dict[str, Any]) -> tuple[dict[str, Any], str]:
     """The hook's answer and the notice for the person ("" when there is none)."""
     if client == "claude":
@@ -304,11 +482,23 @@ def render(client: str, out: dict[str, Any], notice: str) -> str:
     return json.dumps({**out, "injectSteps": steps}, ensure_ascii=False)
 
 
+def _wait_main() -> int:
+    """The waiter's exit code; any failure is 0 with a line on stderr, never a false wake-up."""
+    try:
+        return wait(json.load(sys.stdin))
+    except Exception as exc:  # a broken waiter must not wake or stop the session
+        print(f"episteme-hook: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 0
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--client", choices=sorted(CLIENTS), required=True)
     parser.add_argument("--event", default="")
+    parser.add_argument("--wait", action="store_true", help="Claude's Stop waiter (asyncRewake)")
     opts = parser.parse_args()
+    if opts.wait:
+        sys.exit(_wait_main())
     out: dict[str, Any] = {}
     notice = ""
     try:
