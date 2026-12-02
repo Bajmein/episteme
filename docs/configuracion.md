@@ -67,7 +67,7 @@ archive_expired = false  # archiva las memorias con valid_until pasado
 
 [backup]                 # opcional; sin dir no hay backup
 dir = '/ruta/absoluta/fuera/del/vault'   # entre comillas simples, también en Windows
-keep = 14                # copias que se conservan
+keep = 14                # copias que se conservan (entra también .index/messages.db, si existe)
 
 [messages]               # opcional; sin esta sección (o con enabled = false) no hay mensajería
 enabled = false          # true activa la mensajería entre sesiones de agentes

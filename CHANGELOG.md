@@ -7,6 +7,7 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 ### Añadido
 
 - Sección `[messages]` de `episteme.toml` (desactivada por defecto) y el almacén `.index/messages.db` para la mensajería opcional entre agentes (#100): sesiones con dirección `<cliente>.<proyecto>.<id>`, mensajes con entregas (`pending`, `notified`, `read`, `done`, y `expired` calculado), frontera `isolated`, filtro `projects`, grupo `project:<p>`, tope anti-bucle de 10 envíos por turno, rechazo de secretos y retención de 90 días. Esta entrega solo trae la configuración y la biblioteca: el tool `messages` y los hooks llegan después.
+- El backup incluye `.index/messages.db` (la base de mensajes entre agentes) si existe, como copia consistente hecha con la API de backup de SQLite; un cambio solo en los mensajes también genera un backup nuevo; si está bloqueada o dañada se omite con un aviso en el log y el resto se respalda igual (#100).
 
 ## [0.29.0] - 2026-12-02
 
