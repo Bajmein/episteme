@@ -39,6 +39,7 @@ HARNESS_PREFIXES = (
     "<task-notification>",
     "Another Claude session sent a message:",
     "This session is being continued from a previous conversation",
+    "<cross-session-message",
 )
 
 WRITES: int = 0  # memories written in this process by agent calls (remember, revise); see server
@@ -57,6 +58,7 @@ class SessionState:
     state_nudged_at: int = 0
     recalled: dict[str, int] = field(default_factory=dict)  # path -> message it was recalled at
     reply_terms: list[str] = field(default_factory=list)  # from the last reply, for one recall
+    prompt_had_terms: bool = False  # the last recalled message had terms of its own
 
 
 _SESSIONS: dict[str, SessionState] = {}
@@ -275,8 +277,11 @@ def _reply_terms(reply: str) -> list[str]:
 
 
 def keep_reply(st: SessionState, reply: str) -> None:
-    """Keep the identifiers of the agent's last reply for the next recall (Stop hook)."""
-    st.reply_terms = _reply_terms(reply)
+    """Keep the identifiers of the agent's last reply for the next recall (Stop hook).
+
+    Only when the message it answered had terms of its own: a filler like "OK" re-arms nothing.
+    """
+    st.reply_terms = _reply_terms(reply) if st.prompt_had_terms else []
 
 
 def _recall_scope(groups: tuple[tuple[str, ...], ...], project: str) -> list[str]:
@@ -402,6 +407,7 @@ def recall(
     if prompt.lstrip().startswith(HARNESS_PREFIXES):
         return "", []
     terms = _recall_terms(prompt)
+    st.prompt_had_terms = bool(terms)
     terms += [t for t in st.reply_terms if t not in terms]
     st.reply_terms = []
     chosen = _recall_rows(engine, terms[:RECALL_TERMS], project, skip | _blocked(st))

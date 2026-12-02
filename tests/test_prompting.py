@@ -121,6 +121,8 @@ NOTIFICATION = (
         "This session is being continued from a previous conversation that ran out of context. "
         "zorbflux",
         "  <task-notification>zorbflux",
+        '<cross-session-message from="x">zorbflux listo</cross-session-message>',
+        '  <cross-session-message from="x">zorbflux listo</cross-session-message>',
     ],
 )
 def test_recall_skips_messages_from_claude_code(engine: Engine, prompt: str) -> None:
@@ -131,7 +133,7 @@ def test_recall_skips_messages_from_claude_code(engine: Engine, prompt: str) -> 
 
 def test_recall_keeps_reply_terms_for_the_next_real_message(engine: Engine) -> None:
     path = _remember(engine, "Zorbflux dicta el formato")
-    st = SessionState()
+    st = SessionState(prompt_had_terms=True)
     prompting.keep_reply(st, "Revisé `zorbflux.toml`.")
 
     skipped = prompting.recall(engine, NOTIFICATION, "fabrik", st, set())
@@ -251,12 +253,30 @@ def test_reply_terms_cut_at_limit() -> None:
 
 def test_recall_uses_reply_terms_once_when_prompt_has_none(engine: Engine) -> None:
     path = _remember(engine, "Zorbflux dicta el formato")
-    st = SessionState()
+    st = SessionState(prompt_had_terms=True)
     prompting.keep_reply(st, "Revisé `zorbflux.toml` y está bien.")
 
     text, _ = prompting.recall(engine, "[Image #1]", "fabrik", st, set())
 
     assert path in text
+    assert st.reply_terms == []
+
+
+def test_reply_terms_only_follow_a_message_with_content(engine: Engine) -> None:
+    _remember(engine, "Zorbflux dicta el formato")
+    second = _remember(engine, "Quuxplorer dicta el correo")
+    _remember(engine, "Blarvnax dicta el tono")
+    st = SessionState()
+    prompting.recall(engine, "Revisa zorbflux", "fabrik", st, set())
+    prompting.keep_reply(st, "Mira `quuxplorer.toml`.")
+
+    text, _ = prompting.recall(engine, "Sí lo hice, pero sale esto", "fabrik", st, set())
+    assert second in text
+
+    prompting.recall(engine, "OK", "fabrik", st, set())
+    prompting.keep_reply(st, "Mira `blarvnax.toml`.")
+
+    assert prompting.recall(engine, "OK", "fabrik", st, set()) == ("", [])
     assert st.reply_terms == []
 
 
@@ -343,6 +363,7 @@ async def test_integration_stop_keeps_reply_for_next_recall(vault: Path) -> None
         made = await c.ok(
             "remember", type="decision", title="Zorbflux dicta el formato", body="Sin más."
         )
+        await c.ok("context", mode="welcome", session="st", prompt="hola mundo")
 
         stop = await c.ok(
             "context",

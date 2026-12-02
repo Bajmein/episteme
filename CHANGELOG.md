@@ -4,6 +4,11 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+### Corregido
+
+- El recall por mensaje se salta los mensajes que empiezan por `<cross-session-message>` (de otra sesión), como los demás del harness (#105).
+- Los identificadores de la respuesta (`Stop`) solo se guardan si el mensaje al que responde traía palabras propias: un «OK» ya no arrastra memorias a los mensajes de relleno siguientes (#107).
+
 ## [0.25.0] - 2026-12-02
 
 ### Añadido
