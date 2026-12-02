@@ -694,3 +694,189 @@ async def test_docs_refuses_arguments_that_do_not_fit_the_action(
         text = await c.error("docs", **args)
 
     assert needle in text
+
+
+# -- action="remove": a whole suite goes to the trash --------------------------------------------
+
+TRASH = ".index/trash/docs-mise-2026-10-19"
+
+
+def _engine(vault: Path, monkeypatch: pytest.MonkeyPatch):
+    from episteme.engine import Engine
+
+    monkeypatch.setenv("EPISTEME_TODAY", TODAY)
+    return Engine(vault, "fabrik")
+
+
+def _remove(engine, suite: str = SUITE) -> dict:
+    from episteme import docs
+
+    with engine.session():
+        return docs.docs_remove(engine, suite)
+
+
+def _error(engine, suite: str) -> str:
+    from episteme.errors import EpistemeError
+
+    with pytest.raises(EpistemeError) as exc:
+        _remove(engine, suite)
+    return str(exc.value)
+
+
+async def test_docs_remove_moves_the_suite_to_the_trash_and_status_forgets_it(
+    suite: Path,
+) -> None:
+    async with mcp_client(suite) as c:
+        res = await c.ok("docs", action="remove", suite="mise")
+        status = await c.ok("docs", action="status")
+        found = await c.ok("search", query="Getting started")
+
+    assert res == {"suite": SUITE, "removed": True, "trash": TRASH, "notes": 3}
+    assert not (suite / SUITE).exists()
+    assert (suite / TRASH / PAGE).is_file() and (suite / TRASH / "README.index.md").is_file()
+    assert status == {"suites": []}
+    assert SUITE not in json.dumps(found)
+
+
+def test_docs_remove_drops_only_its_zone_and_keeps_the_file_mode(
+    suite: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = suite / "episteme.toml"
+    config.chmod(0o600)
+    original = (Path(__file__).parent / "fixtures/vault/episteme.toml").read_text(encoding="utf-8")
+    engine = _engine(suite, monkeypatch)
+
+    _remove(engine)
+
+    assert config.read_text(encoding="utf-8").rstrip() == original.rstrip()
+    assert sys.platform == "win32" or config.stat().st_mode & 0o777 == 0o600
+    assert SUITE not in [z.path for z in engine.vault.config.zones]
+
+
+def test_docs_remove_deletes_the_inbox_and_the_notes_leave_the_index(
+    suite: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    inbox = _inbox_file(suite, "# X\n").parent
+    engine = _engine(suite, monkeypatch)
+
+    _remove(engine)
+
+    assert not inbox.exists()
+    with engine.session():
+        rows = engine.index.conn.execute("select path from notes where zone = ?", (SUITE,))
+        assert rows.fetchall() == []
+
+
+def test_docs_remove_a_second_time_is_not_found(
+    suite: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = _engine(suite, monkeypatch)
+    _remove(engine)
+
+    assert _error(engine, SUITE).startswith(f'not_found: no docs zone "{SUITE}"')
+
+
+def test_docs_remove_adds_a_number_when_the_trash_name_is_taken(
+    suite: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (suite / TRASH).mkdir(parents=True)
+    (suite / f"{TRASH}-2").mkdir()
+    engine = _engine(suite, monkeypatch)
+
+    res = _remove(engine)
+
+    assert res["trash"] == f"{TRASH}-3"
+    assert (suite / f"{TRASH}-3" / PAGE).is_file()
+
+
+@pytest.mark.parametrize(
+    ("name", "code"),
+    [
+        ("memory", "read_only_zone"),
+        ("docs/claude-code", "read_only_zone"),
+        ("plans", "read_only_zone"),
+        ("nope", "not_found"),
+    ],
+)
+def test_docs_remove_refuses_zones_that_are_not_docs(
+    suite: Path, monkeypatch: pytest.MonkeyPatch, name: str, code: str
+) -> None:
+    before = (suite / "episteme.toml").read_text(encoding="utf-8")
+    engine = _engine(suite, monkeypatch)
+
+    assert _error(engine, name).startswith(f"{code}:")
+    assert (suite / "episteme.toml").read_text(encoding="utf-8") == before
+
+
+def test_docs_remove_refuses_a_suite_that_holds_another_zone(
+    suite: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with (suite / "episteme.toml").open("a", encoding="utf-8") as fh:
+        fh.write('\n[zones."docs/mise/inner"]\nmode = "read-write"\n')
+    engine = _engine(suite, monkeypatch)
+
+    assert _error(engine, SUITE).startswith("invalid_argument:")
+    assert (suite / SUITE / PAGE).is_file()
+
+
+def test_docs_remove_moves_the_folder_back_when_the_zone_write_fails(
+    suite: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine = _engine(suite, monkeypatch)
+
+    def boom(text: str) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(engine.vault, "write_zones", boom)
+
+    with pytest.raises(OSError, match="disk full"):
+        _remove(engine)
+
+    assert (suite / SUITE / PAGE).is_file()
+    assert not (suite / TRASH).exists()
+    assert f'"{SUITE}"' in (suite / "episteme.toml").read_text(encoding="utf-8")
+
+
+def test_another_process_with_the_old_config_survives_the_removal(
+    suite: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from episteme import docs
+
+    first, stale = _engine(suite, monkeypatch), _engine(suite, monkeypatch)
+    _remove(first)
+
+    with stale.session():
+        status = docs.docs_status(stale, SUITE)
+    assert status["notes"] == 0
+    assert _error(stale, SUITE).startswith("not_found:")
+
+
+@pytest.mark.parametrize(
+    ("args", "needle"),
+    [
+        ({"action": "remove"}, 'action="remove" needs suite'),
+        ({"action": "remove", "suite": SUITE, "path": "a.md"}, "path does not apply"),
+    ],
+)
+async def test_docs_remove_refuses_arguments_that_do_not_fit(
+    suite: Path, args: dict, needle: str
+) -> None:
+    async with mcp_client(suite) as c:
+        text = await c.error("docs", **args)
+
+    assert needle in text
+    assert (suite / SUITE / PAGE).is_file()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
+def test_docs_remove_refuses_a_suite_that_is_a_symlink(
+    suite: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    outside = tmp_path / "outside"
+    (suite / SUITE).rename(outside)
+    (suite / SUITE).symlink_to(outside, target_is_directory=True)
+    engine = _engine(suite, monkeypatch)
+
+    assert _error(engine, SUITE).startswith("invalid_argument:")
+    assert (outside / PAGE).is_file()
+    assert f'"{SUITE}"' in (suite / "episteme.toml").read_text(encoding="utf-8")

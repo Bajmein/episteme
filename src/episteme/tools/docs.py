@@ -1,4 +1,4 @@
-"""Docs suite tool: ``docs`` with action status (read) and write."""
+"""Docs suite tool: ``docs`` with action status (read), write and remove."""
 
 from __future__ import annotations
 
@@ -14,10 +14,12 @@ from episteme.tools.args import dump
 
 STATUS = "status"
 WRITE = "write"
+REMOVE = "remove"
 # What each action takes: an argument outside its set is refused instead of ignored.
 _ALLOWED = {
     STATUS: {"suite", "pages"},
     WRITE: {"suite", "path", "source", "body", "body_ref", "fields"},
+    REMOVE: {"suite"},
 }
 
 
@@ -32,17 +34,17 @@ def _stray(allowed: set[str], given: dict[str, Any]) -> list[str]:
 
 
 def _check_args(action: str, given: dict[str, Any]) -> None:
-    """Refuse an unknown action, an argument it does not take, or a write without suite."""
+    """Refuse an unknown action, an argument it does not take, or a missing suite."""
     allowed = _ALLOWED.get(action)
     if allowed is None:
-        raise invalid(f'unknown action "{action}". Use "status" or "write".')
+        raise invalid(f'unknown action "{action}". Use "status", "write" or "remove".')
     if stray := _stray(allowed, given):
         raise invalid(
             f'{", ".join(stray)} does not apply to action="{action}". '
             "Drop it or use the other action."
         )
-    if action == WRITE and not given["suite"]:
-        raise invalid('action="write" needs suite. Pass the docs zone, e.g. suite="mise".')
+    if action in (WRITE, REMOVE) and not given["suite"]:
+        raise invalid(f'action="{action}" needs suite. Pass the docs zone, e.g. suite="mise".')
 
 
 def _status(engine: Engine, suite: str | None, pages: bool) -> str:
@@ -65,6 +67,11 @@ def _write(engine: Engine, given: dict[str, Any]) -> str:
         )
 
 
+def _remove(engine: Engine, given: dict[str, Any]) -> str:
+    with engine.session():
+        return dump(docs_pkg.docs_remove(engine, given["suite"]))
+
+
 def _register_docs(server: MCPServer, engine: Engine) -> None:
     """Register the docs tool on ``server``."""
 
@@ -72,13 +79,16 @@ def _register_docs(server: MCPServer, engine: Engine) -> None:
     def docs(
         action: Annotated[
             str,
-            Field(description='"status" lists the suites (never writes); "write" saves a note.'),
+            Field(
+                description='"status" lists the suites (never writes); "write" saves a note; '
+                '"remove" moves a whole suite to the trash.'
+            ),
         ],
         suite: Annotated[
             str | None,
             Field(
                 description='Docs zone: its path ("docs/mise") or its last segment ("mise"). '
-                "Needed by write; with status, omit it to list every suite."
+                "Needed by write and remove; with status, omit it to list every suite."
             ),
         ] = None,
         pages: Annotated[
@@ -112,7 +122,7 @@ def _register_docs(server: MCPServer, engine: Engine) -> None:
             Field(description="write: frontmatter keys to merge; null deletes a key."),
         ] = None,
     ) -> str:
-        """Read or write the docs suites (zones with mode "docs"); only write changes anything.
+        """Read, write or remove the docs suites (zones with mode "docs").
 
         action="status" lists the suites and their manifests (takes suite and pages only).
         Without suite returns JSON {"suites": [{"suite", "inbox", "notes", "with_source",
@@ -145,9 +155,21 @@ def _register_docs(server: MCPServer, engine: Engine) -> None:
         with no upstream page, takes fields={"origin": "local"} and no source.
         The result is checked against the suite schema (invalid_schema);
         string values in fields that look like a credential are refused; the body is not
-        scanned. Pages are never deleted: mark a gone one with fields={"status":
+        scanned. A single page is never deleted: mark a gone one with fields={"status":
         "deprecated"}. Returns JSON {"path", "created", "changed", "hash"}; changed false
         means nothing was written.
+
+        action="remove" takes a whole suite out (takes suite only; single pages cannot be
+        removed). Nothing is deleted: the suite folder is moved to
+        <vault>/.index/trash/<zone with - for />-<YYYY-MM-DD>/ (-2, -3... if that name is
+        taken), the only way back, since docs zones are not in the backup; to recover it,
+        move the folder back by hand and re-add the zone to episteme.toml. It also deletes the
+        suite's inbox, drops [zones."docs/<suite>"] from episteme.toml and takes its notes out
+        of the index. Order: move, zone, inbox; if the zone write fails the folder is moved
+        back. Other server processes keep the zone until they restart. Only zones with
+        mode "docs" (read_only_zone otherwise; not_found if there is none). Returns JSON
+        {"suite", "removed", "trash", "notes"}: trash is relative to the vault, notes counts
+        the pages without the manifest.
         """
         given = {
             "suite": suite,
@@ -161,4 +183,6 @@ def _register_docs(server: MCPServer, engine: Engine) -> None:
         _check_args(action, given)
         if action == STATUS:
             return _status(engine, suite, pages)
+        if action == REMOVE:
+            return _remove(engine, given)
         return _write(engine, given)

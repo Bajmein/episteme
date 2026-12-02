@@ -137,7 +137,7 @@ For some tasks there are shortcuts:
 | `/episteme:scaffold` | Create or review `README.md`, `CLAUDE.md`, `CHANGELOG.md`, `.github/`, the rules and `.gitignore` |
 | `/episteme:agy [task]` | Enable agy and hand it tasks |
 | `/episteme:copilot` | Enable Copilot CLI in the project |
-| `/episteme-docs:docs [suite]` | Update the third-party documentation (separate plugin: `claude plugin install episteme-docs@episteme`) |
+| `/episteme-docs:docs [suite]` | Update the third-party documentation, or remove a whole suite (it goes to a trash, nothing is deleted; separate plugin: `claude plugin install episteme-docs@episteme`) |
 
 The skills also load in agy. `/episteme:agy` and `/episteme:copilot` leave welcome and per-message context hooks in the project, without the other automations ([agy](docs/instalacion.md#agy-opcional), [Copilot CLI](docs/instalacion.md#copilot-cli-opcional), in Spanish).
 
