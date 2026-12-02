@@ -5,6 +5,9 @@
     ],
     "PreInvocation": [
       { "type": "command", "command": "uv run --quiet --script hooks/episteme-hook.py --client agy --event PreInvocation", "timeout": 30 }
+    ],
+    "Stop": [
+      { "type": "command", "command": "uv run --quiet --script hooks/episteme-hook.py --client agy --event Stop", "timeout": 900 }
     ]
   }
 }

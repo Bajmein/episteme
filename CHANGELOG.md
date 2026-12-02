@@ -4,6 +4,14 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+### Añadido
+
+- Mensajería entre agentes en agy (#100). Con `[messages] enabled = true`, el hook de agy (`episteme-hook.py`) entrega los mensajes en cada `PreInvocation`: arranca el servidor solo si hay uno nuevo, mete el aviso con `injectSteps` y, en una sesión interactiva (no con `agy -p`), la persona ve la línea `› Message from …`. Un hook `Stop` nuevo (`timeout` 900 s) sigue el turno con `decision: "continue"` si hay un mensaje nuevo o un urgente sin `done` (como mucho 2 recordatorios por urgente), y con `agy_wait_seconds` > 0 espera ese tiempo a que llegue uno; no espera tras cancelar ni con `agy -p`. Cada mensaje de la persona repone el presupuesto anti-bucle; la continuación que sigue a un `continue` no (el `Stop` deja una marca con un hash en `~/.cache/episteme/agy-budget/`). `.agents/hooks.json` suma `Stop` y `.agents/mcp_config.json` marca `messages` como `eager`; la puesta al día del plugin lo añade sola.
+
+### Cambiado
+
+- `[messages] agy_wait_seconds` pasa a 0 por defecto (antes 600): mientras el `Stop` de agy espera, agy retiene los prompts de la persona (también con alt+m) hasta que la espera acaba, así que esperar es opcional. Pon un valor (hasta 840) si quieres que agy despierte estando ocioso.
+
 ## [0.30.0] - 2026-12-02
 
 ### Añadido

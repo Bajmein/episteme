@@ -140,7 +140,7 @@ Las skills también cargan en agy. `/episteme:agy` y `/episteme:copilot` dejan e
 
 Al abrir una sesión, episteme avisa si hay una versión nueva, como lo hace Claude Code con las suyas ([Aviso de versión nueva](docs/hooks.md#aviso-de-versión-nueva)), y pone al día la config del proyecto (hooks, permisos y las copias de agy y Copilot CLI) con la del plugin instalado ([Puesta al día de los proyectos](docs/hooks.md#puesta-al-día-de-los-proyectos)).
 
-Si activas `[messages]` en `episteme.toml`, los agentes de Claude Code pueden recibir mensajes de otros agentes aunque estén ociosos: un hook de espera los despierta cuando llega uno ([Mensajes entre agentes](docs/hooks.md#mensajes-entre-agentes-messages)). Desactivado, no hace nada.
+Si activas `[messages]` en `episteme.toml`, los agentes de Claude Code pueden recibir mensajes de otros agentes aunque estén ociosos: un hook de espera los despierta cuando llega uno ([Mensajes entre agentes](docs/hooks.md#mensajes-entre-agentes-messages)). agy los recibe al empezar cada llamada al modelo y al terminar el turno; esperarlos estando ocioso es opcional (`agy_wait_seconds`, ver [Mensajes en agy](docs/hooks.md#mensajes-en-agy)). Desactivado, no hace nada.
 
 Por dentro, Claude usa 10 herramientas: buscar, leer, guardar, corregir, revisar, agrupar proyectos para el recall y otras (con `[messages]` activo, una más: `messages`, para que agentes de distintas cuentas, agy y Copilot CLI se escriban entre sí). Cada memoria tiene un tipo (decisión, norma, lección…) y una prioridad del 1 al 5; las de 5 son las normas que Claude ve al empezar. Detalle en [Tools y memorias](docs/tools.md#memorias).
 
@@ -151,7 +151,7 @@ Por dentro, Claude usa 10 herramientas: buscar, leer, guardar, corregir, revisar
   <img src="static/diagrams/hooks-sesion.png" alt="Secuencia del día a día: con cada mensaje, antes y después de usar un archivo y al aprobar un plan, un hook de Claude Code llama a una herramienta de episteme, que responde con la bienvenida, memorias o normas, o guarda una copia del plan en el vault" width="880">
 </p>
 
-Los hooks nunca bloquean a Claude ni deciden por él: solo le acercan contexto. Configuración en [Hooks](docs/hooks.md).
+Los hooks nunca bloquean a Claude ni deciden por él: solo le acercan contexto. Con `[messages]` activo, el `Stop` de agy es la excepción: devuelve `decision: "continue"` para que agy siga y lea un mensaje nuevo o un urgente sin atender, nunca para frenarlo. Configuración en [Hooks](docs/hooks.md).
 
 <p align="center">
   <img src="static/diagrams/compactar-clear.png" alt="Secuencia de cómo el estado del trabajo sobrevive a /compact y a /clear: al compactar, el resumen escribe el estado al día y episteme lo guarda; lo devuelve con la bienvenida al volver a empezar y, tras /clear, el agente extractor lo pone al día en segundo plano" width="880">

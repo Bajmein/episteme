@@ -34,6 +34,14 @@ delivery is ``pending`` it marks it ``notified`` and exits 2 with the notice on 
 wakes the idle model. It is the only writer outside the server, and only in ``waiters`` and
 ``deliveries.state``. A second waiter of the same session makes the first exit 0.
 
+With ``--client agy`` and ``[messages]`` on, it also delivers messages between agents:
+each ``PreInvocation`` checks ``messages.db`` read-only and starts the server only when a
+delivery is ``pending`` (or the first model call of a message must reset the anti-loop
+budget); the notice goes in with the context and as an ``errorMessage`` step for the person.
+agy's ``Stop`` answers ``{"decision": "continue", "reason": <notice>}`` when a message is
+``pending`` or an urgent one has no ``done`` yet (at most 2 reminders each, counted by the
+server), waiting up to ``agy_wait_seconds`` for one; never after a cancel or with ``-p``.
+
 Usage: ``episteme-hook.py --client agy|claude|copilot --event <event>``, with the hook's
 JSON on stdin. It never blocks the client: on any failure it prints ``{}`` and one line on
 stderr. ``/episteme:agy`` and ``/episteme:copilot`` copy it into each project.
@@ -43,6 +51,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import importlib.util
 import json
 import os
@@ -60,6 +69,7 @@ from typing import Any, NamedTuple
 
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
+from mcp.types import CallToolResult, Implementation
 
 TIMEOUT = 20  # seconds; the hook has 30 in its config
 TASK_BUDGET = 800  # tokens of the per-message context
@@ -81,6 +91,9 @@ NOTICE_RESET = "\x1b[0m"
 DEFAULT_EXPIRE_HOURS = 24  # as [messages] expire_hours
 WAIT_POLL = 2  # seconds between the waiter's lease checks
 WAIT_LIMIT = 3 * 3600 + 55 * 60  # the waiter's hook has 4 h (14400 s) in hooks.json
+MAX_AGY_WAIT = 840  # as [messages] agy_wait_seconds; agy's Stop hook has 900 s
+AGY_POLL = 1  # seconds between the agy Stop's checks for a new message
+MAX_REMINDERS = 2  # as messages.store.MAX_REMINDERS: Stop reminders per urgent delivery
 
 
 def project_root(client: str, data: dict[str, Any]) -> Path | None:
@@ -101,8 +114,10 @@ def server_params(client: str, root: Path) -> StdioServerParameters | None:
     if not server:
         return None
     # The full environment: agy's `uv run episteme` needs the user's PATH, and the cwd.
+    # NO_COLOR: the messages notice for the person goes into a step, not a terminal.
+    env = {**os.environ, "NO_COLOR": "1"}
     return StdioServerParameters(
-        command=server["command"], args=server.get("args", []), cwd=root, env=dict(os.environ)
+        command=server["command"], args=server.get("args", []), cwd=root, env=env
     )
 
 
@@ -132,20 +147,54 @@ def arguments(client: str, event: str, data: dict[str, Any]) -> dict[str, Any] |
     }
 
 
-async def call_context(params: StdioServerParameters, args: dict[str, Any]) -> tuple[str, str]:
-    """Call ``context`` once: its text (empty when it found nothing) and the server's version."""
+async def call_context(
+    client: str, params: StdioServerParameters, calls: list[dict[str, Any]]
+) -> tuple[list[str], str]:
+    """Call ``context`` once per argument set, in one server start: the raw texts and its version.
+
+    The client name carries the client (``episteme-hook-agy``), which the server reads to
+    tell agy and Copilot from Claude in ``context(mode="messages")``. A call that fails gives
+    ``""`` and a line on stderr, so it does not cost the others their answer.
+    """
+    info = Implementation(name=f"episteme-hook-{client}", version="1")
     with open(os.devnull, "w", encoding="utf-8") as errlog:  # server notices, not errors
         async with (
             stdio_client(params, errlog=errlog) as (read, write),
-            ClientSession(read, write) as session,
+            ClientSession(read, write, client_info=info) as session,
         ):
             init = await session.initialize()
-            result = await session.call_tool("context", args)
-    if result.is_error or not result.content:
-        raise RuntimeError(str(result.content)[:300])
-    payload = json.loads(getattr(result.content[0], "text", ""))
+            results = [await session.call_tool("context", args) for args in calls]
+    return [_result_text(result) for result in results], init.server_info.version
+
+
+def _result_text(result: CallToolResult) -> str:
+    """The text of a ``context`` answer; ``""`` with a line on stderr when it is an error."""
+    if result.is_error:
+        print(f"episteme-hook: {str(result.content)[:300]}", file=sys.stderr)
+        return ""
+    return getattr(result.content[0], "text", "") if result.content else ""
+
+
+def context_text(args: dict[str, Any], raw: str) -> str:
+    """The text of a ``welcome`` or ``task`` answer, empty when it found nothing."""
+    if not raw.strip():  # the call failed: nothing to add
+        return ""
+    payload = json.loads(raw)
     found = payload.get("entries") or args["mode"] == "welcome"
-    return (payload.get("text", "") if found else ""), init.server_info.version
+    return payload.get("text", "") if found else ""
+
+
+def message_reply(raw: str) -> tuple[str, str]:
+    """``(notice for the model, line for the person)`` of a ``context(mode="messages")`` answer.
+
+    The server answers in Claude's hook format (``hookSpecificOutput.additionalContext`` and
+    ``systemMessage``), or ``""`` when there is nothing to say.
+    """
+    if not raw.strip():
+        return "", ""
+    out = json.loads(raw)
+    text = (out.get("hookSpecificOutput") or {}).get("additionalContext", "")
+    return text, out.get("systemMessage", "")
 
 
 def remote_tag() -> str | None:
@@ -289,10 +338,12 @@ def _relative(line: str, root: Path) -> str:
 
 
 class MessagesDb(NamedTuple):
-    """An enabled ``[messages]`` vault: its ``messages.db`` and the expiry of unread deliveries."""
+    """An enabled ``[messages]`` vault: its ``messages.db``, the expiry of unread deliveries
+    and how long agy's ``Stop`` waits for a new one."""
 
     path: Path
     expire_hours: int
+    agy_wait_seconds: int = 0
 
 
 def _read_json(path: Path) -> dict[str, Any]:
@@ -344,7 +395,14 @@ def messages_db(root: Path | None, client: str) -> MessagesDb | None:
     path = vault / ".index" / "messages.db"
     if section.get("enabled") is not True or not path.is_file():
         return None
-    return MessagesDb(path, int(section.get("expire_hours", DEFAULT_EXPIRE_HOURS)))
+    wait = min(_whole(section.get("agy_wait_seconds")), MAX_AGY_WAIT)
+    expire = _whole(section.get("expire_hours")) or DEFAULT_EXPIRE_HOURS
+    return MessagesDb(path, expire, wait)
+
+
+def _whole(value: object) -> int:
+    """A non-negative integer setting, or 0 when it is missing or unreadable."""
+    return max(value, 0) if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
 def _cutoff(db: MessagesDb) -> str:
@@ -357,9 +415,33 @@ def pending(db: MessagesDb, key: str) -> int:
         "select count(*) from deliveries d join messages m on m.id = d.message_id "
         "where d.session_key = ? and d.state = 'pending' and m.created >= ?"
     )
+    return _count(db, query, key, _cutoff(db))
+
+
+def open_urgent(db: MessagesDb, key: str) -> int:
+    """How many unexpired urgent deliveries are seen but not ``done`` and still owe a reminder."""
+    query = (
+        "select count(*) from deliveries d join messages m on m.id = d.message_id "
+        "where d.session_key = ? and d.state in ('notified', 'read') and m.urgent = 1 "
+        "and d.reminders < ? and m.created >= ?"
+    )
+    return _count(db, query, key, MAX_REMINDERS, _cutoff(db))
+
+
+def budget_used(db: MessagesDb, key: str) -> int:
+    """Sends and agent turns counted since the last human prompt (the server resets them)."""
+    query = (
+        "select coalesce(sum(coalesce(sends, 0) + coalesce(agent_turns, 0)), 0) "
+        "from budget where session_key = ?"
+    )
+    return _count(db, query, key)
+
+
+def _count(db: MessagesDb, query: str, *params: object) -> int:
+    """A read-only count on ``messages.db``; 0 when the base cannot be read."""
     try:
         with closing(sqlite3.connect(f"{db.path.as_uri()}?mode=ro", uri=True, timeout=5)) as conn:
-            return conn.execute(query, (key, _cutoff(db))).fetchone()[0]
+            return conn.execute(query, params).fetchone()[0]
     except sqlite3.Error:
         return 0
 
@@ -458,6 +540,139 @@ def wait(data: dict[str, Any]) -> int:
             _release(conn, key, token)
 
 
+def agy_key(conversation_id: str) -> str:
+    """The store's session key of an agy conversation: ``agy||<conversationId>``."""
+    return f"agy||{conversation_id}"
+
+
+def inbox_args(event: str, data: dict[str, Any], db: MessagesDb | None) -> dict[str, Any] | None:
+    """``context(mode="messages")`` for an agy ``PreInvocation``, or None with nothing to do.
+
+    The server is started only with a ``pending`` delivery, or on the first model call of a
+    new message from the person (not agy's continuation after a ``Stop`` ``continue``: see
+    ``continues``) when the anti-loop budget needs its reset
+    (``UserPromptSubmit`` with the prompt: the server has no ``PreInvocation``). Later model
+    calls go as ``PostToolBatch``.
+    """
+    if db is None or event != "PreInvocation":
+        return None
+    session = data.get("conversationId")
+    if not session:
+        return None
+    prompt = data.get("lastUserInput") or ""
+    # a missing invocationNum never counts as the person's message: no budget reset
+    continued = continues(session, prompt)  # used up on any model call, first or not
+    first = data.get("invocationNum") == 0 and not continued
+    if not _inbox_due(db, agy_key(session), first):
+        return None
+    args = {"mode": "messages", "session": session, "hook_event": "PostToolBatch"}
+    if first:
+        args |= {"hook_event": "UserPromptSubmit", "prompt": prompt}
+    return args
+
+
+def agy_budget_dir() -> Path:
+    """Where the hook marks, per agy conversation, a ``Stop`` that continued the turn.
+
+    ``$XDG_CACHE_HOME`` only when absolute (the XDG rule), else ``~/.cache``.
+    """
+    base = Path(os.environ.get("XDG_CACHE_HOME") or "")
+    base = base if base.is_absolute() else Path.home() / ".cache"
+    return base / "episteme" / "agy-budget"
+
+
+def _mark_path(session: str) -> Path:
+    return agy_budget_dir() / hashlib.sha256(session.encode()).hexdigest()[:32]
+
+
+def _prompt_hash(prompt: str) -> str:
+    return hashlib.sha256(prompt.encode()).hexdigest()
+
+
+def mark_continuation(session: str, prompt: str) -> None:
+    """Note that ``Stop`` continued the conversation while ``prompt`` was the person's last.
+
+    Only a hash, owner-only. An I/O error only costs the mark (a reset may slip through).
+    """
+    path = _mark_path(session)
+    try:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path.write_text(_prompt_hash(prompt), encoding="utf-8", newline="")
+        path.chmod(0o600)
+    except OSError as exc:
+        print(f"episteme-hook: {type(exc).__name__}: {exc}", file=sys.stderr)
+
+
+def continues(session: str, prompt: str) -> bool:
+    """Whether this first model call is agy's continuation after a ``Stop`` ``continue``.
+
+    It is when ``mark_continuation`` left a mark with the same prompt. The next model call
+    of the conversation uses the mark up, whatever its ``invocationNum``, so a later message
+    from the person (even the same words) resets the budget.
+    """
+    path = _mark_path(session)
+    try:
+        mark = path.read_text(encoding="utf-8")
+        path.unlink()
+    except OSError:
+        return False
+    return mark == _prompt_hash(prompt)
+
+
+def _inbox_due(db: MessagesDb, key: str, first: bool) -> bool:
+    """A ``pending`` delivery, or a used budget on the first model call of a message."""
+    if pending(db, key):
+        return True
+    return first and budget_used(db, key) > 0
+
+
+def agy_stop(
+    params: StdioServerParameters, db: MessagesDb | None, data: dict[str, Any]
+) -> dict[str, Any]:
+    """agy's ``Stop``: ``{"decision": "continue", "reason": <notice>}`` when a message is due.
+
+    First an urgent message without ``done`` that may still owe a reminder (the server's
+    ``remind`` caps them, since agy's ``continuationActive`` is always false); if the server
+    has nothing to say, it waits up to ``agy_wait_seconds`` for a ``pending`` delivery. Never
+    after a cancel or in a ``-p`` session. Anything else is ``{}``.
+    """
+    if db is None or not _may_continue(data):
+        return {}
+    session = data["conversationId"]
+    key = agy_key(session)
+    text = _stop_notice(params, session) if open_urgent(db, key) else ""
+    if not text and _arrives(db, key):
+        text = _stop_notice(params, session)
+    if not text:
+        return {}
+    mark_continuation(session, data.get("lastUserInput") or "")  # not a new prompt: no reset
+    return {"decision": "continue", "reason": text}
+
+
+def _stop_notice(params: StdioServerParameters, session: str) -> str:
+    """The server's ``Stop`` notice for the conversation: a new message, a reminder, or ""."""
+    args = {"mode": "messages", "session": session, "hook_event": "Stop"}
+    (raw,), _ = asyncio.run(asyncio.wait_for(call_context("agy", params, [args]), TIMEOUT))
+    return message_reply(raw)[0]
+
+
+def _may_continue(data: dict[str, Any]) -> bool:
+    """A conversation the person did not cancel, in a terminal (never ``agy -p``)."""
+    if not data.get("conversationId") or data.get("terminationReason") == "USER_CANCELED":
+        return False
+    return agy_interactive()
+
+
+def _arrives(db: MessagesDb, key: str) -> bool:
+    """Whether a ``pending`` delivery is there, or comes within ``agy_wait_seconds``."""
+    deadline = time.monotonic() + db.agy_wait_seconds
+    while not pending(db, key):
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(AGY_POLL)
+    return True
+
+
 def run(client: str, event: str, data: dict[str, Any]) -> tuple[dict[str, Any], str]:
     """The hook's answer and the notice for the person ("" when there is none)."""
     if client == "claude":
@@ -465,13 +680,60 @@ def run(client: str, event: str, data: dict[str, Any]) -> tuple[dict[str, Any], 
         return {}, "\n".join(line for line in lines if line)
     root = project_root(client, data)
     params = server_params(client, root) if root else None
-    args = arguments(client, data.get("hookEventName") or event, data)
-    if not params or not args:
+    if not params:
         return {}, ""
-    text, version = asyncio.run(asyncio.wait_for(call_context(params, args), TIMEOUT))
-    out = output(client, f"episteme · {args['mode']}\n{text}") if text else {}
-    wants_notice = args["mode"] == "welcome" and (client != "agy" or agy_interactive())
-    return out, update_notice(version) if wants_notice else ""
+    event = data.get("hookEventName") or event
+    db = messages_db(root, client) if client == "agy" else None
+    if client == "agy" and event == "Stop":
+        return agy_stop(params, db, data), ""
+    return _answer(client, params, arguments(client, event, data), inbox_args(event, data, db))
+
+
+def _answer(
+    client: str,
+    params: StdioServerParameters,
+    args: dict[str, Any] | None,
+    inbox: dict[str, Any] | None,
+) -> tuple[dict[str, Any], str]:
+    """Call ``context`` for the messages and for the hook's mode, in one server start.
+
+    The messages go first: the server marks them ``notified`` as it answers, so a later
+    failure of the other call must not lose their notice. A timeout after that call still
+    loses it: the hook prints ``{}``, and the message waits in ``messages(action="inbox")``.
+    The visible line goes out only where ``shows_notices`` allows it.
+    """
+    calls = [call for call in (inbox, args) if call]
+    if not calls:
+        return {}, ""
+    raws, version = asyncio.run(asyncio.wait_for(call_context(client, params, calls), TIMEOUT))
+    text, notice = _context_parts(client, args, raws[-1], version) if args else ("", "")
+    if inbox:
+        message, visible = message_reply(raws[0])
+        visible = visible if shows_notices(client) else ""
+        text, notice = _join("\n\n", text, message), _join("\n", notice, visible)
+    return (output(client, text) if text else {}), notice
+
+
+def _context_parts(
+    client: str, args: dict[str, Any], raw: str, version: str
+) -> tuple[str, str]:
+    """The ``welcome`` or ``task`` text with its header, and the newer-release notice."""
+    text = context_text(args, raw)
+    wants_notice = args["mode"] == "welcome" and shows_notices(client)
+    header = f"episteme · {args['mode']}\n{text}" if text else ""
+    return header, update_notice(version) if wants_notice else ""
+
+
+def shows_notices(client: str) -> bool:
+    """Whether a line for the person may go out: in agy, only interactive.
+
+    agy shows it as an ``errorMessage`` step, which under ``-p`` marks the turn as an error.
+    """
+    return client != "agy" or agy_interactive()
+
+
+def _join(separator: str, *parts: str) -> str:
+    return separator.join(part for part in parts if part)
 
 
 def render(client: str, out: dict[str, Any], notice: str) -> str:

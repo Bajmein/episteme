@@ -56,7 +56,7 @@ PLAN_KEYS = ("archive_days",)
 RECALL_KEYS = ("groups", "ignore", "private")
 MESSAGES_KEYS = ("enabled", "projects", "isolated", "expire_hours", "agy_wait_seconds")
 DEFAULT_EXPIRE_HOURS = 24
-DEFAULT_AGY_WAIT_SECONDS = 600
+DEFAULT_AGY_WAIT_SECONDS = 0  # opt-in: while agy's Stop waits, the person's prompts queue
 MAX_AGY_WAIT_SECONDS = 840  # the agy Stop hook times out at 900 s
 
 
