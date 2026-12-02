@@ -47,7 +47,7 @@ mode = "session"       # estado de la sesión: solo el tool session escribe; se 
 mode = "plan"          # copias de los planes: solo el tool plan escribe; se añade si no se declara
 
 [session]                     # opcional; estos son los valores por defecto
-extract = true                # orden de extracción tras /clear, compact sin bloque y al retomar
+extract = true                # orden de extracción tras /clear, compact sin gate y al retomar
 compact_state = true          # el resumen de compactación escribe el estado de la sesión
 archive_days = 7              # días sin guardar antes de archivar el estado
 nudge_every = 0               # mensajes sin guardar antes del aviso (0: apagado)

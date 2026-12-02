@@ -25,7 +25,7 @@ mode = "session"
 
 # Estado de la sesión (descomenta para cambiar).
 # [session]
-# extract = true                # orden de extracción tras /clear, compact sin bloque y al retomar
+# extract = true                # orden de extracción tras /clear, compact sin gate y al retomar
 # compact_state = true          # el resumen de compactación escribe el estado de la sesión
 # archive_days = 7              # días sin guardar antes de archivar el estado (entero >= 1)
 # nudge_every = 0               # mensajes sin guardar antes del aviso (entero >= 0; 0 lo apaga)

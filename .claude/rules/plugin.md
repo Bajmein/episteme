@@ -12,7 +12,7 @@ paths:
 - Skills de `plugin/skills/`: `sesion`, `mantencion`, `reminder`, `scaffold`, `agy`, `copilot` y `setup`. Solo `setup` (`/episteme:setup`) conecta un proyecto: registro con `claude mcp add`, permisos, hooks y regla del `CLAUDE.md`, en Linux, macOS y Windows. Si cambian la instalación, los hooks, los permisos o los tools, actualiza a la vez `README.md`, su documento de `docs/`, el `SKILL.md` de `setup` y su `settings.json`.
 - `reminder`, `mantencion` y `sesion` sirven igual en Claude Code y en agy: la carga con `ToolSearch` va precedida de «En Claude Code».
 - Si cambia un tool que nombran (`context`, `read`, `remember`, `revise`, `review`, `search`, `session`, `docs`), revisa los `SKILL.md` (también `plugin-docs/skills/docs/SKILL.md`), el agente y `plugin/rules/AGENTS.md`.
-- El agente `plugin/agents/extractor.md` pone al día el estado de la sesión con el transcript tras `/clear`, tras un `/compact` sin bloque de estado y al retomar. Su script, `plugin/skills/sesion/scripts/transcript_digest.py`, lee el transcript en la máquina de la persona: el servidor no lee fuera del vault ni lanza procesos.
+- El agente `plugin/agents/extractor.md` pone al día el estado de la sesión con el transcript tras `/clear`, tras un `/compact` sin `gate` previo y al retomar. Su script, `plugin/skills/sesion/scripts/transcript_digest.py`, lee el transcript en la máquina de la persona: el servidor no lee fuera del vault ni lanza procesos.
 - Hooks `command` de `plugin/hooks/`:
   - `SessionStart` (`clear`): `extract-wake.py` despierta al modelo para lanzar el extractor.
   - `PreToolUse` (`Bash`): `digest-allow.py` aprueba solo el comando exacto del script del extractor. Es el único hook de episteme que devuelve `permissionDecision`: siempre `allow`, nunca `deny`.
