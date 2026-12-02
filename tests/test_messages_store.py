@@ -1,0 +1,429 @@
+"""Message store: two sessions over one vault (``tmp_path``), no server involved."""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from episteme.errors import INVALID_ARGUMENT, NOT_FOUND, EpistemeError
+from episteme.messages import MAX_BODY, MAX_SENDS, Identity, Store, parse_address
+from episteme.vault import Messages
+
+
+def _store(tmp_path: Path, **config: object) -> Store:
+    return Store(tmp_path, Messages(enabled=True, **config))  # type: ignore[arg-type]
+
+
+def _who(account: str, session: str = "s1", project: str = "episteme", **extra: bool) -> Identity:
+    return Identity("claude", account, session, project, **extra)
+
+
+def _hours_ago(hours: float) -> str:
+    return (datetime.now(UTC) - timedelta(hours=hours)).isoformat()
+
+
+def _db(store: Store) -> sqlite3.Connection:
+    return sqlite3.connect(store.db_path)
+
+
+def _code(exc: pytest.ExceptionInfo[EpistemeError]) -> str:
+    return exc.value.code
+
+
+@pytest.fixture
+def pair(tmp_path: Path) -> tuple[Store, Identity, Identity]:
+    """Store plus sessions A (proton) and B (gmail), both registered."""
+    store = _store(tmp_path)
+    a, b = _who("proton", "sa"), _who("gmail", "sb")
+    store.touch(a)
+    store.touch(b)
+    return store, a, b
+
+
+def _address(store: Store, who: Identity) -> str:
+    return store.touch(who)
+
+
+def test_urgent_message_travels_from_a_to_b_and_back(
+    pair: tuple[Store, Identity, Identity],
+) -> None:
+    store, a, b = pair
+
+    sent = store.send(a, "check the lockfile", to=_address(store, b), urgent=True)
+    notice = store.notify(b)
+    again = store.notify(b)
+    inbox = store.inbox(b)
+    reply = store.send(b, "done, it was stale", reply_to=sent["id"])
+    reply_inbox = store.inbox(a)
+    listing = store.sent(a)
+
+    assert sent["recipients"] == [_address(store, b)]
+    assert notice is not None
+    assert (notice.count, notice.urgent, notice.senders) == (1, 1, (_address(store, a),))
+    assert again is None
+    assert [m["body"] for m in inbox] == ["check the lockfile"]
+    assert inbox[0]["urgent"] is True
+    assert reply["recipients"] == [_address(store, a)]
+    assert reply_inbox[0]["thread"] == sent["id"]
+    assert listing[0]["deliveries"] == [{"to": _address(store, b), "state": "done"}]
+    assert store.inbox(b) == []
+
+
+def test_address_is_prefix_project_and_a_short_hex_id(
+    pair: tuple[Store, Identity, Identity],
+) -> None:
+    store, a, _ = pair
+
+    parsed = parse_address(_address(store, a))
+
+    assert parsed.prefix == "claude-proton"
+    assert parsed.project == "episteme"
+    assert len(parsed.id) >= 4
+    assert int(parsed.id, 16) >= 0
+
+
+def test_address_id_grows_when_a_shorter_one_is_taken(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    first = _who("proton", "sa")
+    other = _who("proton", "sb")
+    store.touch(first)
+    with _db(store) as conn:
+        conn.execute(
+            "update sessions set address = ? where key = ?",
+            (_clash(other), first.key),
+        )
+
+    address = store.touch(other)
+
+    assert len(parse_address(address).id) == 5
+
+
+def _clash(who: Identity) -> str:
+    """The 4-char address ``who`` would get, to occupy it with another session."""
+    import hashlib
+
+    digest = hashlib.sha256(who.key.encode("utf-8")).hexdigest()
+    return f"{who.prefix}.{who.project}.{digest[:4]}"
+
+
+@pytest.mark.parametrize(
+    ("text", "parts"),
+    [
+        ("claude-proton.episteme.a3f9", ("claude-proton", "episteme", "a3f9")),
+        ("agy.my.dotted.project.00ff", ("agy", "my.dotted.project", "00ff")),
+        ("copilot.x.abcd", ("copilot", "x", "abcd")),
+    ],
+)
+def test_parse_address_reads_from_both_ends(text: str, parts: tuple[str, str, str]) -> None:
+    assert tuple(parse_address(text)) == parts
+
+
+@pytest.mark.parametrize("text", ["", "agy", "agy.x", "bogus.x.abcd", "claude-.x.abcd", "agy..ab"])
+def test_parse_address_rejects_bad_shapes(text: str) -> None:
+    with pytest.raises(EpistemeError) as exc:
+        parse_address(text)
+
+    assert _code(exc) == INVALID_ARGUMENT
+
+
+def test_isolated_client_only_talks_to_itself_in_both_directions(tmp_path: Path) -> None:
+    store = _store(tmp_path, isolated=("claude-work",))
+    work1, work2 = _who("work", "w1"), _who("work", "w2")
+    proton = _who("proton", "p1")
+    for who in (work1, work2, proton):
+        store.touch(who)
+
+    outwards = pytest.raises(EpistemeError)
+    with outwards as out:
+        store.send(work1, "hi", to=store.touch(proton))
+    with pytest.raises(EpistemeError) as into:
+        store.send(proton, "hi", to=store.touch(work1))
+    ok = store.send(work1, "hi", to=store.touch(work2))
+
+    assert _code(out) == INVALID_ARGUMENT
+    assert _code(into) == INVALID_ARGUMENT
+    assert ok["recipients"] == [store.touch(work2)]
+    assert [s["address"] for s in store.who(work1)] == [store.touch(work2)]
+
+
+def test_projects_filter_limits_destinations(tmp_path: Path) -> None:
+    store = _store(tmp_path, projects=("episteme",))
+    a = _who("proton", "sa")
+    elsewhere = _who("gmail", "sb", project="other")
+    store.touch(a)
+
+    store.touch(elsewhere)
+
+    with pytest.raises(EpistemeError) as exc:
+        store.send(a, "hi", to=store.touch(elsewhere))
+    assert _code(exc) == INVALID_ARGUMENT
+    assert store.who(a) == []
+
+
+def test_group_fans_out_skipping_sender_ephemeral_and_other_projects(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    a, b, c = _who("proton", "sa"), _who("gmail", "sb"), _who("work", "sc")
+    ephemeral = Identity("agy", "", "se", "episteme", ephemeral=True)
+    other_project = _who("gmail2", "sd", project="other")
+    for who in (a, b, c, ephemeral, other_project):
+        store.touch(who)
+
+    sent = store.send(a, "heads up", to="project:episteme")
+
+    assert sorted(sent["recipients"]) == sorted([store.touch(b), store.touch(c)])
+    assert store.notify(b) is not None
+    assert store.notify(ephemeral) is None
+    assert store.notify(other_project) is None
+    assert store.sent(a)[0]["to"] == "project:episteme"
+
+
+def test_group_with_nobody_to_reach_is_invalid(pair: tuple[Store, Identity, Identity]) -> None:
+    store, a, _ = pair
+
+    with pytest.raises(EpistemeError) as exc:
+        store.send(a, "anyone?", to="project:nowhere")
+
+    assert _code(exc) == INVALID_ARGUMENT
+
+
+def test_unknown_address_and_unknown_reply_are_not_found(
+    pair: tuple[Store, Identity, Identity],
+) -> None:
+    store, a, _ = pair
+
+    with pytest.raises(EpistemeError) as unknown:
+        store.send(a, "hi", to="agy.episteme.ffff")
+    with pytest.raises(EpistemeError) as reply:
+        store.send(a, "hi", reply_to=999)
+
+    assert _code(unknown) == NOT_FOUND
+    assert _code(reply) == NOT_FOUND
+
+
+def test_send_needs_exactly_one_target(pair: tuple[Store, Identity, Identity]) -> None:
+    store, a, b = pair
+
+    with pytest.raises(EpistemeError, match="exactly one"):
+        store.send(a, "hi")
+    with pytest.raises(EpistemeError, match="exactly one"):
+        store.send(a, "hi", to=store.touch(b), reply_to=1)
+
+
+def test_cannot_send_to_yourself(pair: tuple[Store, Identity, Identity]) -> None:
+    store, a, _ = pair
+
+    with pytest.raises(EpistemeError, match="yourself"):
+        store.send(a, "hi", to=store.touch(a))
+
+
+def test_eleventh_send_since_the_last_human_prompt_is_refused(
+    pair: tuple[Store, Identity, Identity],
+) -> None:
+    store, a, b = pair
+    for _ in range(MAX_SENDS):
+        store.send(a, "ping", to=store.touch(b))
+
+    with pytest.raises(EpistemeError, match="budget for this turn spent"):
+        store.send(a, "ping", to=store.touch(b))
+    store.reset_budget(a)
+    store.send(a, "ping", to=store.touch(b))
+
+    assert len(store.inbox(b)) == MAX_SENDS + 1
+
+
+def test_agent_turns_count_up_and_reset(pair: tuple[Store, Identity, Identity]) -> None:
+    store, a, _ = pair
+
+    turns = [store.count_agent_turn(a) for _ in range(3)]
+    store.reset_budget(a)
+
+    assert turns == [1, 2, 3]
+    assert store.count_agent_turn(a) == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["", "   ", "x" * (MAX_BODY + 1), "token ghp_" + "a" * 36],
+)
+def test_bad_bodies_are_refused(pair: tuple[Store, Identity, Identity], body: str) -> None:
+    store, a, b = pair
+
+    with pytest.raises(EpistemeError) as exc:
+        store.send(a, body, to=store.touch(b))
+
+    assert _code(exc) == INVALID_ARGUMENT
+    assert store.inbox(b) == []
+
+
+def test_body_at_the_limit_is_accepted(pair: tuple[Store, Identity, Identity]) -> None:
+    store, a, b = pair
+
+    store.send(a, "x" * MAX_BODY, to=store.touch(b))
+
+    assert len(store.inbox(b)[0]["body"]) == MAX_BODY
+
+
+def test_unread_delivery_expires_and_sender_sees_it(tmp_path: Path) -> None:
+    store = _store(tmp_path, expire_hours=2)
+    a, b = _who("proton", "sa"), _who("gmail", "sb")
+    store.touch(a)
+    sent = store.send(a, "old news", to=store.touch(b))
+    with _db(store) as conn:
+        conn.execute("update messages set created = ?", (_hours_ago(3),))
+
+    inbox = store.inbox(b)
+    listing = store.sent(a)
+
+    assert inbox == []
+    assert store.notify(b) is None
+    assert listing[0]["id"] == sent["id"]
+    assert listing[0]["deliveries"][0]["state"] == "expired"
+
+
+def test_read_delivery_does_not_expire(tmp_path: Path) -> None:
+    store = _store(tmp_path, expire_hours=2)
+    a, b = _who("proton", "sa"), _who("gmail", "sb")
+    store.touch(a)
+    store.send(a, "read me", to=store.touch(b))
+    store.inbox(b)
+    with _db(store) as conn:
+        conn.execute("update messages set created = ?", (_hours_ago(3),))
+
+    assert store.sent(a)[0]["deliveries"][0]["state"] == "read"
+
+
+def test_who_lists_only_recently_seen_sessions(tmp_path: Path) -> None:
+    store = _store(tmp_path, expire_hours=2)
+    a, b, stale = _who("proton", "sa"), _who("gmail", "sb"), _who("work", "sc")
+    for who in (a, b, stale):
+        store.touch(who)
+    with _db(store) as conn:
+        conn.execute("update sessions set last_seen = ? where key = ?", (_hours_ago(3), stale.key))
+
+    listed = store.who(a)
+    in_project = store.who(a, project="elsewhere")
+
+    assert [s["address"] for s in listed] == [store.touch(b)]
+    assert in_project == []
+
+
+def test_inbox_puts_urgent_first_and_done_marks_them(
+    pair: tuple[Store, Identity, Identity],
+) -> None:
+    store, a, b = pair
+    first = store.send(a, "later", to=store.touch(b))
+    second = store.send(a, "now", to=store.touch(b), urgent=True)
+
+    inbox = store.inbox(b)
+    changed = store.done(b, [first["id"], second["id"], 999])
+    unchanged = store.done(b, [first["id"]])
+
+    assert [m["body"] for m in inbox] == ["now", "later"]
+    assert changed == [first["id"], second["id"]]
+    assert unchanged == []
+    assert [d["state"] for d in store.sent(a)[0]["deliveries"]] == ["done"]
+
+
+def test_open_urgent_counts_notified_and_read_until_done(
+    pair: tuple[Store, Identity, Identity],
+) -> None:
+    store, a, b = pair
+    sent = store.send(a, "now", to=store.touch(b), urgent=True)
+
+    pending = store.open_urgent(b)
+    store.notify(b)
+    notified = store.open_urgent(b)
+    store.inbox(b)
+    read = store.open_urgent(b)
+    store.done(b, [sent["id"]])
+
+    assert (pending, notified, read, store.open_urgent(b)) == (0, 1, 1, 0)
+
+
+def test_two_stores_on_one_vault_share_messages(tmp_path: Path) -> None:
+    first, second = _store(tmp_path), _store(tmp_path)
+    a, b = _who("proton", "sa"), _who("gmail", "sb")
+    first.touch(a)
+    second.touch(b)
+
+    first.send(a, "across processes", to=second.touch(b))
+
+    assert second.inbox(b)[0]["body"] == "across processes"
+
+
+def test_schema_is_versioned_and_incremental_vacuum(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+
+    store.touch(_who("proton"))
+
+    with _db(store) as conn:
+        assert conn.execute("pragma user_version").fetchone()[0] == 1
+        assert conn.execute("pragma auto_vacuum").fetchone()[0] == 2
+        tables = {r[0] for r in conn.execute("select name from sqlite_master where type='table'")}
+    assert {"sessions", "messages", "deliveries", "waiters", "budget"} <= tables
+
+
+def test_old_rows_are_pruned_once_per_process(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    a, b = _who("proton", "sa"), _who("gmail", "sb")
+    store.touch(a)
+    store.send(a, "ancient", to=store.touch(b))
+    store.close()
+    old = _hours_ago(24 * 91)
+    with _db(store) as conn:
+        conn.execute("update messages set created = ?", (old,))
+        conn.execute("update sessions set last_seen = ? where key = ?", (old, b.key))
+
+    fresh = _store(tmp_path)
+    fresh.touch(a)
+
+    with _db(store) as conn:
+        counts = [
+            conn.execute(f"select count(*) from {t}").fetchone()[0]  # nosec B608
+            for t in ("messages", "deliveries")
+        ]
+        keys = [r[0] for r in conn.execute("select key from sessions")]
+    assert counts == [0, 0]
+    assert keys == [a.key]
+
+
+def test_session_without_identity_is_refused(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+
+    with pytest.raises(EpistemeError, match="session_id is empty"):
+        store.touch(_who("proton", ""))
+
+
+def test_address_stays_when_the_session_changes_project(
+    pair: tuple[Store, Identity, Identity],
+) -> None:
+    store, a, b = pair
+    sent = store.send(a, "before", to=store.touch(b))
+    moved = Identity(a.client, a.account, a.session_id, "other")
+
+    address = store.touch(moved)
+
+    assert address == store.touch(a)
+    assert [m["id"] for m in store.sent(moved)] == [sent["id"]]
+
+
+def test_expired_urgent_delivery_is_no_longer_open(tmp_path: Path) -> None:
+    store = _store(tmp_path, expire_hours=2)
+    a, b = _who("proton", "sa"), _who("gmail", "sb")
+    store.touch(a)
+    store.send(a, "now", to=store.touch(b), urgent=True)
+    store.inbox(b)
+    with _db(store) as conn:
+        conn.execute("update messages set created = ?", (_hours_ago(3),))
+
+    assert store.open_urgent(b) == 0
+
+
+def test_pipe_in_the_session_id_is_refused(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+
+    with pytest.raises(EpistemeError, match="cannot contain"):
+        store.touch(_who("proton", "a|b"))
