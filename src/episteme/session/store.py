@@ -46,6 +46,10 @@ IDS: dict[str, str] = {}
 FROM_COMPACT: list[str] = []
 FROM_COMPACT_MAX = 8
 
+# Sessions whose PreCompact gate asked the summary for the <estado-sesion> block: SessionStart
+# (compact) runs before PostCompact, so its restore cannot wait for capture to say so.
+COMPACT_ASKED: list[str] = []
+
 
 class SaveArgs(NamedTuple):
     """What ``save`` receives from the tool."""
@@ -236,6 +240,24 @@ def take_from_compact(rel: str | None) -> bool:
     if rel is None or rel not in FROM_COMPACT:
         return False
     FROM_COMPACT.remove(rel)
+    return True
+
+
+def mark_compact_asked(session: str | None) -> None:
+    """Note that gate asked the summary of ``session`` for the block (bounded like FROM_COMPACT)."""
+    if not session:
+        return
+    if session in COMPACT_ASKED:
+        COMPACT_ASKED.remove(session)
+    COMPACT_ASKED.append(session)
+    del COMPACT_ASKED[:-FROM_COMPACT_MAX]
+
+
+def take_compact_asked(session: str | None) -> bool:
+    """True once when gate asked the summary of ``session`` for the block."""
+    if not session or session not in COMPACT_ASKED:
+        return False
+    COMPACT_ASKED.remove(session)
     return True
 
 

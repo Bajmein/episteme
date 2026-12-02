@@ -106,11 +106,11 @@ La llamada queda en el registro de actividad con su nombre original.
 
 ## Después de compactar o de `/clear`
 
-No hay que hacer nada a mano: los tres hooks de `SessionStart` (`compact|clear`) corren solos, y tras `/clear` el hook propio del plugin (`plugin/hooks/`) despierta al modelo para que lance el extractor (ver [Estado de la sesión](sesion.md)). Antes, `PostCompact` guardó como estado el bloque `<estado-sesion>` del resumen (o el resumen, si no lo traía) y `SessionEnd` (`clear`) anotó el transcript que se cerró.
+No hay que hacer nada a mano: los tres hooks de `SessionStart` (`compact|clear`) corren solos, y tras `/clear` el hook propio del plugin (`plugin/hooks/`) despierta al modelo para que lance el extractor (ver [Estado de la sesión](sesion.md)). Tras `/clear`, `SessionEnd` (`clear`) ya anotó el transcript que se cerró. Tras compactar, `SessionStart` llega antes que `PostCompact`: el bloque `<estado-sesion>` del resumen (o el resumen, si no lo traía) se guarda como estado justo después.
 
 | Qué vuelve | De dónde sale |
 |---|---|
-| El estado de la sesión | Tras compactar con el bloque, una línea que dice dónde se guardó (su contenido ya está en el resumen). Si no, la nota de `sesiones/<proyecto>/` en uso (sin el resumen, que ya está en el contexto), con la orden de lanzar en segundo plano el agente `episteme:extractor`, que lo pone al día con el transcript (ver [Estado de la sesión](sesion.md)). |
+| El estado de la sesión | Tras una compactación en la que `gate` pidió el bloque, una línea que dice dónde se guarda (su contenido ya está en el resumen), sin extracción. Si no, la nota de `sesiones/<proyecto>/` en uso (sin el resumen, que ya está en el contexto), con la orden de lanzar en segundo plano el agente `episteme:extractor`, que lo pone al día con el transcript (ver [Estado de la sesión](sesion.md)). |
 | La referencia al plan (solo tras `/clear`) | Una línea que apunta a la copia del plan de la tarea en `planes/<proyecto>/` (el plan vigente del proceso, el que enlaza el estado o el más reciente del worktree), para leerla con `read`. La copia la guardó el hook `PreToolUse` con matcher `ExitPlanMode`, que responde siempre vacío y nunca frena `ExitPlanMode` (ver [Planes](planes.md)) |
 | La bienvenida | Normas, recordatorios y las memorias mejor puntuadas del proyecto |
 | «De esta sesión» | Hasta 8 memorias que el agente escribió (`remember`, `revise`) o leyó (`read`) antes, primero las escritas; las que ya salen en la bienvenida no se repiten |

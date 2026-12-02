@@ -262,7 +262,62 @@ async def test_restore_after_compact_orders_the_extraction(vault: Path) -> None:
     assert context.endswith(f"transcript={TRANSCRIPT}")
 
 
-UNTIL = "2026-11-19T18:25:21.683Z"
+@pytest.mark.parametrize("with_state", [True, False])
+async def test_restore_between_gate_and_capture_orders_no_extraction(
+    vault: Path, with_state: bool
+) -> None:
+    async with mcp_client(vault) as c:
+        if with_state:
+            await c.ok("session", action="save", title="Hilo", body=BODY)
+        await _gate(c, session="abc-1")
+        text = await c.ok(
+            "session",
+            action="restore",
+            source="compact",
+            session="abc-1",
+            transcript=TRANSCRIPT,
+            hook_event="SessionStart",
+        )
+        await c.ok(
+            "session",
+            action="capture",
+            summary=_summary(),
+            session="abc-1",
+            hook_event="PostCompact",
+        )
+        shown = await c.ok("session", action="show")
+
+    context = json.loads(text)["hookSpecificOutput"]["additionalContext"]
+    assert "extractor" not in context and "## Objetivo" not in context
+    assert "resumen de compactación" in context
+    assert shown["content"].startswith("## Objetivo")
+    assert _fm(vault / shown["path"])["saved_by"] == "compact"
+
+
+async def test_restore_after_compact_without_gate_still_orders_the_extraction(
+    vault: Path,
+) -> None:
+    async with mcp_client(vault) as c:
+        await c.ok("session", action="save", title="Hilo", body=BODY)
+        await _gate(c, session="otra")
+        context = await _restore_order_of(c, "abc-1")
+
+    assert "lanza en segundo plano el agente episteme:extractor" in context
+
+
+async def _restore_order_of(c, session: str) -> str:
+    text = await c.ok(
+        "session",
+        action="restore",
+        source="compact",
+        session=session,
+        transcript=TRANSCRIPT,
+        hook_event="SessionStart",
+    )
+    return json.loads(text)["hookSpecificOutput"]["additionalContext"]
+
+
+UNTIL ="2026-11-19T18:25:21.683Z"
 
 
 def _local(stamp: str) -> str:
@@ -456,6 +511,23 @@ def test_from_compact_marks_once_and_stays_bounded() -> None:
         assert store.take_from_compact(None) is False
     finally:
         store.FROM_COMPACT.clear()
+
+
+def test_compact_asked_marks_once_and_stays_bounded() -> None:
+    store.COMPACT_ASKED.clear()
+    try:
+        for i in range(store.FROM_COMPACT_MAX + 2):
+            store.mark_compact_asked(f"s{i}")
+        store.mark_compact_asked("s5")
+        store.mark_compact_asked(None)
+
+        assert len(store.COMPACT_ASKED) == store.FROM_COMPACT_MAX
+        assert store.COMPACT_ASKED[-1] == "s5"
+        assert store.take_compact_asked("s5") is True
+        assert store.take_compact_asked("s5") is False
+        assert store.take_compact_asked(None) is False
+    finally:
+        store.COMPACT_ASKED.clear()
 
 
 @pytest.mark.parametrize("raw", ["relative/dir", "/no/such/dir/episteme", "", None])

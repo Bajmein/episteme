@@ -50,7 +50,7 @@ episteme guarda el **estado de la sesión**: una nota viva por hilo de trabajo y
 | `capture` | Hook `PostCompact`. Si `summary` trae un bloque `<estado-sesion>`, ese bloque pasa a ser el estado entero (el en uso conserva su título; sin estado, se crea uno con el `# título` del bloque) y `saved_at` se mueve. Si no lo trae, guarda `summary` en la sección `## Resumen de compactación` del estado en uso (la reemplaza si ya está; sin estado, crea uno titulado `Sesión <fecha>`) sin mover `saved_at`. Las credenciales se redactan. Un `summary` vacío o sin sustituir (`${compact_summary}`) no escribe nada |
 | `end` | Hook `SessionEnd` (`clear`): recuerda `transcript` en el proceso para el `restore` que sigue. No escribe en el vault |
 
-`restore` con `source` (`compact` o `clear`) y un transcript conocido añade `extract`, la orden de extracción (ver más abajo). En modo hook va debajo del estado. Tras una compactación cuyo bloque guardó `capture`, `restore` responde una sola línea (el bloque ya está en el resumen) y no pide extracción; sin bloque, devuelve el estado sin su sección `## Resumen de compactación` (ese resumen también está ya en el contexto).
+`restore` con `source` (`compact` o `clear`) y un transcript conocido añade `extract`, la orden de extracción (ver más abajo). En modo hook va debajo del estado. En Claude Code, `SessionStart` (`compact`) llega antes que `PostCompact`: el orden es `gate` → `restore` → `capture` (comprobado en Claude Code 2.1.334). Por eso `gate` deja una marca de un solo uso para el id de sesión, y el `restore` que sigue a esa compactación responde una sola línea (el bloque ya está en el resumen y `capture` lo guarda después) y no pide extracción; lo mismo si `capture` ya guardó el bloque. Sin `gate` previo (con `compact_state = false`, por ejemplo), devuelve el estado sin su sección `## Resumen de compactación` (ese resumen también está ya en el contexto).
 
 **El estado en uso** es el que este proceso guardó o recuperó para ese proyecto y esa carpeta. Si el servidor acaba de arrancar (o con `--resume`), es el estado activo del mismo `worktree` cuyo `session_id` es el de esta sesión, que el servidor aprende de los hooks; los que no tienen `worktree` (de versiones anteriores, o guardados sin que ningún hook pasara la carpeta) valen para cualquiera. El de otra sesión (una nueva, u otra ventana en la misma carpeta) nunca es el estado en uso: `save` sin `note` crea uno aparte, `show` y `archive` sin `note` no lo encuentran, y solo `restore` pedido por el agente (`/episteme:sesion retomar`) lo toma. Tras `/clear` el proceso es el mismo y el estado en uso sigue.
 
@@ -76,7 +76,7 @@ El aviso `episteme · el estado de la sesión no se actualiza desde hace N mensa
 
 ### La extracción
 
-Tras `/clear`, tras un `/compact` cuyo resumen no trajo el bloque `<estado-sesion>` y al retomar a mano un estado de otra sesión, `restore` añade una línea como esta:
+Tras `/clear`, tras un `/compact` sin `gate` previo (sin bloque `<estado-sesion>` pedido) y al retomar a mano un estado de otra sesión, `restore` añade una línea como esta:
 
 ```
 episteme · extracción pendiente: lanza en segundo plano el agente episteme:extractor con este encargo y sigue sin esperarlo: desde=<extracted_until, saved_at o "inicio"> estado=<ruta o "nuevo"> proyecto=<proyecto> transcript=<ruta>
@@ -86,7 +86,7 @@ El agente lanza el subagente `episteme:extractor` (del plugin, Sonnet con esfuer
 
 El extractor corre en segundo plano y no puede pedir permiso. El script no lleva regla de permiso: lo aprueba el hook `PreToolUse` (`Bash`) del plugin (`plugin/hooks/digest-allow.py`), solo dentro del agente `episteme:extractor` y solo con el comando exacto: el script de la versión instalada del plugin, el transcript `.jsonl` entre comillas simples, `--since` en ISO (opcional) y `--max-chars`. Con cualquier otro comando el hook calla y Claude Code decide como siempre; una regla `deny` o `ask` que cubra el comando sigue mandando. Al actualizar el plugin no hay que tocar permisos, pero sí reiniciar Claude Code.
 
-- Tras `/compact` sin bloque, el transcript es el de la sesión en curso (`${transcript_path}` del `SessionStart`). Tras `/clear`, el que guardó `end` en el `SessionEnd`; se entrega una sola vez. Al retomar (`/episteme:sesion retomar`, en una sesión nueva), el `transcript` del estado, si es distinto del de la sesión que retoma: así se extrae lo que esa sesión dijo después del último guardado, aunque se cerrara sin compactar ni limpiar.
+- Tras `/compact` sin `gate` previo, el transcript es el de la sesión en curso (`${transcript_path}` del `SessionStart`). Tras `/clear`, el que guardó `end` en el `SessionEnd`; se entrega una sola vez. Al retomar (`/episteme:sesion retomar`, en una sesión nueva), el `transcript` del estado, si es distinto del de la sesión que retoma: así se extrae lo que esa sesión dijo después del último guardado, aunque se cerrara sin compactar ni limpiar.
 - `desde` es el `saved_at` del estado: lo anterior ya está en él. `capture` sin bloque no lo mueve, para que la extracción tras compactar incluya lo que se habló antes. Si lo último fue un guardado del extractor, `desde` es su `extracted_until`.
 - El modelo no toma un turno solo tras `/clear`: el hook `SessionStart` (`clear`) del plugin (`plugin/hooks/extract-wake.py`, de tipo `command` con `asyncRewake`) sale con código 2 y Claude Code lo despierta con un aviso que le pide lanzar el extractor si el contexto trae la orden. Solo actúa si el `settings.local.json` o el `settings.json` del proyecto, o el `settings.json` de usuario, tienen el hook `restore` de episteme; en los demás proyectos calla. Sin el plugin, la orden espera al siguiente mensaje de la persona. Tras compactar no despierta: con el bloque no hay orden, y sin él la orden espera al mensaje siguiente.
 - Con `[session] extract = false` no hay orden (el transcript que guardó `end` se descarta igual).
@@ -97,8 +97,8 @@ El extractor corre en segundo plano y no puede pedir permiso. El script no lleva
 ### Límites
 
 - Sin el hook `SessionEnd` (`clear`) no hay extracción tras `/clear`: el servidor no sabe qué transcript se cerró.
-- El extractor cuesta tokens de Sonnet en cada `/clear` (y en un `/compact` sin bloque o al retomar otra sesión).
-- El bloque `<estado-sesion>` lo escribe el modelo que resume: si lo omite, `capture` guarda el resumen como antes y el extractor completa el estado.
+- El extractor cuesta tokens de Sonnet en cada `/clear` (y en un `/compact` sin `gate` previo o al retomar otra sesión).
+- El bloque `<estado-sesion>` lo escribe el modelo que resume: si lo omite, `capture` guarda el resumen limpio como antes, pero nadie pide extracción (el `restore` ya respondió antes de `PostCompact`, confiando en la marca de `gate`).
 - Una sesión que se cerró sin compactar ni `/clear` no guarda nada al cerrarse: lo que dijo después del último guardado se recupera al retomar, si el estado tiene su `transcript`.
 - `/episteme:setup` deja en `allow` el tool `session`, pero no `remember`: si nadie aprueba `remember`, el extractor guarda solo el estado y lo dice.
 - Si el extractor dice «permiso del script denegado», reinicia Claude Code (tras actualizar el plugin hace falta) y quita las reglas `deny` o `ask` que cubran el comando.
@@ -119,7 +119,7 @@ El cuerpo sigue la plantilla de `session`: Objetivo · Hecho (con evidencia) · 
 
 ```toml
 [session]
-extract = true                # orden de extracción tras /clear, compact sin bloque y al retomar
+extract = true                # orden de extracción tras /clear, compact sin gate y al retomar
 compact_state = true          # el resumen de compactación escribe el estado (gate y capture)
 archive_days = 7              # días sin guardar antes de archivar el estado (entero >= 1)
 nudge_every = 0               # mensajes sin guardar antes del aviso (entero >= 0; 0 lo apaga)
