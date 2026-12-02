@@ -33,6 +33,7 @@ def _no_network(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """No test reaches GitHub or the real cache: a missing repo and a cache in tmp_path."""
     monkeypatch.setenv("EPISTEME_UPDATE_REPO", str(tmp_path / "missing-repo"))
     monkeypatch.setenv("EPISTEME_UPDATE_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))  # agy's budget marks
     for name in ("EPISTEME_UPDATE_HINT", "NO_COLOR"):
         monkeypatch.delenv(name, raising=False)
     return tmp_path / "cache"
@@ -572,37 +573,112 @@ def _notice(address: str, sender: str, urgent: bool) -> str:
     return f'{head}{sender}. Call messages(action="inbox").{tail}'
 
 
-def test_agy_pre_invocation_delivers_a_pending_message_with_a_visible_line(
+def test_agy_pre_invocation_delivers_a_pending_message_on_any_platform(
     tmp_path: Path, vault: Path, store: Store
+) -> None:
+    project = _agy_messages(tmp_path, vault)
+    sender, address = store.touch(SENDER), store.touch(AGY)
+    store.send(SENDER, "ping", Route(to=address))
+
+    out = _run("agy", "PreInvocation", _pre_invocation(project), project)
+
+    # no agy parent: not interactive, so no visible line
+    notice = _notice(address, sender, urgent=False)
+    assert out == {"injectSteps": [{"systemMessage": {"systemMessage": notice}}]}
+    assert _states(vault) == ["notified"]
+
+
+@LINUX_ONLY
+@pytest.mark.parametrize(("flags", "shown"), [((), True), (("-p", "hola"), False)])
+def test_agy_pre_invocation_delivers_a_pending_message_with_a_visible_line(
+    tmp_path: Path, vault: Path, store: Store, flags: tuple[str, ...], shown: bool
 ) -> None:
     project = _agy_messages(tmp_path, vault)
     sender, address = store.touch(SENDER), store.touch(AGY)
     store.send(SENDER, "look at the failing test", Route(to=address, urgent=True))
 
-    out = _run("agy", "PreInvocation", _pre_invocation(project), project)
+    out = _answer(_agy_hook(tmp_path, "PreInvocation", _pre_invocation(project), *flags))
 
-    assert out == {
-        "injectSteps": [
-            {"systemMessage": {"systemMessage": _notice(address, sender, urgent=True)}},
-            {"errorMessage": {"userMessage": f"› Message from {sender} (urgent)"}},
-        ]
-    }
+    line = {"errorMessage": {"userMessage": f"› Message from {sender} (urgent)"}}
+    notice = {"systemMessage": {"systemMessage": _notice(address, sender, urgent=True)}}
+    assert out == {"injectSteps": [notice, line] if shown else [notice]}
     assert _states(vault) == ["notified"]
 
 
-def test_agy_first_invocation_resets_the_budget_without_a_message(
+def _agent_turns(vault: Path) -> int:
+    """agy's agent turns since its last budget reset."""
+    query = "select agent_turns from budget where session_key = ?"
+    with closing(sqlite3.connect(_database(vault))) as conn:
+        return conn.execute(query, (AGY.key,)).fetchone()[0]
+
+
+def test_agy_every_first_invocation_of_the_person_resets_the_budget(
+    tmp_path: Path, vault: Path, store: Store
+) -> None:
+    project = _agy_messages(tmp_path, vault)
+    store.touch(AGY)
+    first_call = _pre_invocation(project, invocationNum=0, lastUserInput="sigue")
+    turns = []
+
+    for _ in range(2):  # the person may send the same words twice
+        store.count_agent_turn(AGY)
+        assert _run("agy", "PreInvocation", first_call, project) == {}
+        turns.append(_agent_turns(vault))
+
+    assert turns == [0, 0]
+
+
+@LINUX_ONLY
+def test_agy_continuation_after_a_stop_continue_does_not_reset_the_budget(
+    tmp_path: Path, vault: Path, store: Store
+) -> None:
+    project = _agy_messages(tmp_path, vault, wait=0)
+    store.touch(SENDER)
+    address = store.touch(AGY)
+    store.send(SENDER, "ping", Route(to=address))
+    assert _answer(_agy_hook(tmp_path, "Stop", _stop(project)))["decision"] == "continue"
+    marks = list((tmp_path / "xdg" / "episteme" / "agy-budget").iterdir())
+    assert len(marks) == 1 and "hola" not in marks[0].read_text(encoding="utf-8")
+    first_call = _pre_invocation(project, invocationNum=0, lastUserInput="hola")
+    turns = []
+
+    for _ in range(2):  # agy's continuation, then the person sending "hola" again
+        store.count_agent_turn(AGY)
+        assert _run("agy", "PreInvocation", first_call, project) == {}
+        turns.append(_agent_turns(vault))
+
+    assert turns == [1, 0] and not marks[0].exists()
+
+
+@LINUX_ONLY
+def test_agy_a_continuation_in_the_same_execution_uses_the_mark_up(
+    tmp_path: Path, vault: Path, store: Store
+) -> None:
+    project = _agy_messages(tmp_path, vault, wait=0)
+    store.touch(SENDER)
+    address = store.touch(AGY)
+    store.send(SENDER, "ping", Route(to=address))
+    assert _answer(_agy_hook(tmp_path, "Stop", _stop(project)))["decision"] == "continue"
+    later = _pre_invocation(project, invocationNum=3, lastUserInput="hola")
+    assert _run("agy", "PreInvocation", later, project) == {}  # agy kept invocationNum
+
+    store.count_agent_turn(AGY)
+    first_call = {**later, "invocationNum": 0}
+    assert _run("agy", "PreInvocation", first_call, project) == {}
+
+    assert _agent_turns(vault) == 0  # the person's "hola" again: a reset
+
+
+def test_agy_missing_invocation_num_never_resets_the_budget(
     tmp_path: Path, vault: Path, store: Store
 ) -> None:
     project = _agy_messages(tmp_path, vault)
     store.touch(AGY)
     store.count_agent_turn(AGY)
-    fields = {"invocationNum": 0, "lastUserInput": "sigue"}
+    payload = _agy(project, hookEventName="PreInvocation", lastUserInput="sigue")
 
-    out = _run("agy", "PreInvocation", _pre_invocation(project, **fields), project)
-
-    assert out == {}
-    with closing(sqlite3.connect(_database(vault))) as conn:
-        assert conn.execute("select agent_turns from budget").fetchone() == (0,)
+    assert _run("agy", "PreInvocation", payload, project) == {}
+    assert _agent_turns(vault) == 1
 
 
 @LINUX_ONLY

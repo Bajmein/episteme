@@ -51,6 +51,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import importlib.util
 import json
 import os
@@ -394,8 +395,14 @@ def messages_db(root: Path | None, client: str) -> MessagesDb | None:
     path = vault / ".index" / "messages.db"
     if section.get("enabled") is not True or not path.is_file():
         return None
-    wait = min(int(section.get("agy_wait_seconds", 0)), MAX_AGY_WAIT)
-    return MessagesDb(path, int(section.get("expire_hours", DEFAULT_EXPIRE_HOURS)), wait)
+    wait = min(_whole(section.get("agy_wait_seconds")), MAX_AGY_WAIT)
+    expire = _whole(section.get("expire_hours")) or DEFAULT_EXPIRE_HOURS
+    return MessagesDb(path, expire, wait)
+
+
+def _whole(value: object) -> int:
+    """A non-negative integer setting, or 0 when it is missing or unreadable."""
+    return max(value, 0) if isinstance(value, int) and not isinstance(value, bool) else 0
 
 
 def _cutoff(db: MessagesDb) -> str:
@@ -542,19 +549,74 @@ def inbox_args(event: str, data: dict[str, Any], db: MessagesDb | None) -> dict[
     """``context(mode="messages")`` for an agy ``PreInvocation``, or None with nothing to do.
 
     The server is started only with a ``pending`` delivery, or on the first model call of a
-    message when the anti-loop budget needs its reset (``UserPromptSubmit`` with the prompt:
-    the server has no ``PreInvocation``). Later model calls go as ``PostToolBatch``.
+    new message from the person (not agy's continuation after a ``Stop`` ``continue``: see
+    ``continues``) when the anti-loop budget needs its reset
+    (``UserPromptSubmit`` with the prompt: the server has no ``PreInvocation``). Later model
+    calls go as ``PostToolBatch``.
     """
     if db is None or event != "PreInvocation":
         return None
+    session = data.get("conversationId")
+    if not session:
+        return None
+    prompt = data.get("lastUserInput") or ""
     # a missing invocationNum never counts as the person's message: no budget reset
-    session, first = data.get("conversationId"), data.get("invocationNum") == 0
-    if not session or not _inbox_due(db, agy_key(session), first):
+    continued = continues(session, prompt)  # used up on any model call, first or not
+    first = data.get("invocationNum") == 0 and not continued
+    if not _inbox_due(db, agy_key(session), first):
         return None
     args = {"mode": "messages", "session": session, "hook_event": "PostToolBatch"}
     if first:
-        args |= {"hook_event": "UserPromptSubmit", "prompt": data.get("lastUserInput") or ""}
+        args |= {"hook_event": "UserPromptSubmit", "prompt": prompt}
     return args
+
+
+def agy_budget_dir() -> Path:
+    """Where the hook marks, per agy conversation, a ``Stop`` that continued the turn.
+
+    ``$XDG_CACHE_HOME`` only when absolute (the XDG rule), else ``~/.cache``.
+    """
+    base = Path(os.environ.get("XDG_CACHE_HOME") or "")
+    base = base if base.is_absolute() else Path.home() / ".cache"
+    return base / "episteme" / "agy-budget"
+
+
+def _mark_path(session: str) -> Path:
+    return agy_budget_dir() / hashlib.sha256(session.encode()).hexdigest()[:32]
+
+
+def _prompt_hash(prompt: str) -> str:
+    return hashlib.sha256(prompt.encode()).hexdigest()
+
+
+def mark_continuation(session: str, prompt: str) -> None:
+    """Note that ``Stop`` continued the conversation while ``prompt`` was the person's last.
+
+    Only a hash, owner-only. An I/O error only costs the mark (a reset may slip through).
+    """
+    path = _mark_path(session)
+    try:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path.write_text(_prompt_hash(prompt), encoding="utf-8", newline="")
+        path.chmod(0o600)
+    except OSError as exc:
+        print(f"episteme-hook: {type(exc).__name__}: {exc}", file=sys.stderr)
+
+
+def continues(session: str, prompt: str) -> bool:
+    """Whether this first model call is agy's continuation after a ``Stop`` ``continue``.
+
+    It is when ``mark_continuation`` left a mark with the same prompt. The next model call
+    of the conversation uses the mark up, whatever its ``invocationNum``, so a later message
+    from the person (even the same words) resets the budget.
+    """
+    path = _mark_path(session)
+    try:
+        mark = path.read_text(encoding="utf-8")
+        path.unlink()
+    except OSError:
+        return False
+    return mark == _prompt_hash(prompt)
 
 
 def _inbox_due(db: MessagesDb, key: str, first: bool) -> bool:
@@ -581,7 +643,10 @@ def agy_stop(
     text = _stop_notice(params, session) if open_urgent(db, key) else ""
     if not text and _arrives(db, key):
         text = _stop_notice(params, session)
-    return {"decision": "continue", "reason": text} if text else {}
+    if not text:
+        return {}
+    mark_continuation(session, data.get("lastUserInput") or "")  # not a new prompt: no reset
+    return {"decision": "continue", "reason": text}
 
 
 def _stop_notice(params: StdioServerParameters, session: str) -> str:
@@ -633,7 +698,9 @@ def _answer(
     """Call ``context`` for the messages and for the hook's mode, in one server start.
 
     The messages go first: the server marks them ``notified`` as it answers, so a later
-    failure of the other call must not lose their notice.
+    failure of the other call must not lose their notice. A timeout after that call still
+    loses it: the hook prints ``{}``, and the message waits in ``messages(action="inbox")``.
+    The visible line goes out only where ``shows_notices`` allows it.
     """
     calls = [call for call in (inbox, args) if call]
     if not calls:
@@ -642,6 +709,7 @@ def _answer(
     text, notice = _context_parts(client, args, raws[-1], version) if args else ("", "")
     if inbox:
         message, visible = message_reply(raws[0])
+        visible = visible if shows_notices(client) else ""
         text, notice = _join("\n\n", text, message), _join("\n", notice, visible)
     return (output(client, text) if text else {}), notice
 
@@ -651,9 +719,17 @@ def _context_parts(
 ) -> tuple[str, str]:
     """The ``welcome`` or ``task`` text with its header, and the newer-release notice."""
     text = context_text(args, raw)
-    wants_notice = args["mode"] == "welcome" and (client != "agy" or agy_interactive())
+    wants_notice = args["mode"] == "welcome" and shows_notices(client)
     header = f"episteme · {args['mode']}\n{text}" if text else ""
     return header, update_notice(version) if wants_notice else ""
+
+
+def shows_notices(client: str) -> bool:
+    """Whether a line for the person may go out: in agy, only interactive.
+
+    agy shows it as an ``errorMessage`` step, which under ``-p`` marks the turn as an error.
+    """
+    return client != "agy" or agy_interactive()
 
 
 def _join(separator: str, *parts: str) -> str:
