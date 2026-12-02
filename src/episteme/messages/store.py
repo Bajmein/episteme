@@ -145,7 +145,7 @@ def parse_address(text: str) -> Address:
     """
     prefix, _, rest = text.strip().partition(".")
     project, _, ident = rest.rpartition(".")
-    if not (_valid_prefix(prefix) and project and ident):
+    if not all((_valid_prefix(prefix), project, ident)):
         raise invalid(
             f"address {text!r} is not <client>.<project>.<id>. "
             "Use an address from messages(action='who')."
@@ -283,33 +283,19 @@ class Store:
         ``projects``, or more than ``MAX_SENDS`` sends since the last human prompt;
         ``not_found`` for an unknown address or message id.
         """
-        to, reply_to, urgent = route
         _check_body(body)
-        if (to is None) == (reply_to is None):
-            raise invalid("send needs exactly one of to and reply_to. Pass one of them.")
+        _check_route(route)
 
         def work(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
             address = _touch(conn, sender, now)
             self._spend_budget(conn, sender)
-            thread, target = None, to
-            if reply_to is not None:
-                thread, target = _reply_target(conn, sender, reply_to)
-            recipients = self._resolve(conn, sender, target or "", now)
+            thread, target = _thread_and_target(conn, sender, route)
+            recipients = self._resolve(conn, sender, target, now)
             stamp = now.isoformat()
-            cursor = conn.execute(
-                "insert into messages(sender, recipient, thread, urgent, body, created) "
-                "values (?, ?, ?, ?, ?, ?)",
-                (address, target, thread, int(urgent), body, stamp),
-            )
-            message_id = cursor.lastrowid
-            if thread is None:
-                conn.execute("update messages set thread = id where id = ?", (message_id,))
-            conn.executemany(
-                "insert into deliveries(message_id, session_key, state) values (?, ?, 'pending')",
-                [(message_id, key) for key, _ in recipients],
-            )
-            if reply_to is not None:
-                _finish(conn, sender.key, [reply_to], stamp)
+            message = (address, target, thread, int(route.urgent), body, stamp)
+            message_id = _store_message(conn, message, [key for key, _ in recipients])
+            if route.reply_to is not None:
+                _finish(conn, sender.key, [route.reply_to], stamp)
             return {"id": message_id, "recipients": [addr for _, addr in recipients]}
 
         return self._write(work)
@@ -534,12 +520,52 @@ def _check_body(body: str) -> None:
 
 def _check_identity(who: Identity) -> None:
     for field, value in (("session_id", who.session_id), ("project", who.project)):
-        if not value:
-            raise invalid(f"{field} is empty. This client does not identify its session.")
-    if who.client not in CLIENTS:
-        raise invalid(f"client {who.client!r} is unknown. Use claude, agy or copilot.")
-    if "|" in who.account or "|" in who.session_id:
-        raise invalid("account and session_id cannot contain '|'. Use the id the client gives.")
+        _require(bool(value), f"{field} is empty. This client does not identify its session.")
+    _require(who.client in CLIENTS, f"client {who.client!r} is unknown. Use claude, agy, copilot.")
+    _require(
+        "|" not in who.account + who.session_id,
+        "account and session_id cannot contain '|'. Use the id the client gives.",
+    )
+
+
+def _require(condition: bool, message: str) -> None:
+    if not condition:
+        raise invalid(message)
+
+
+def _check_route(route: Route) -> None:
+    _require(
+        (route.to is None) != (route.reply_to is None),
+        "send needs exactly one of to and reply_to. Pass one of them.",
+    )
+
+
+def _thread_and_target(
+    conn: sqlite3.Connection, sender: Identity, route: Route
+) -> tuple[int | None, str]:
+    """``(thread, target)``: a reply continues the original's thread to its sender."""
+    if route.reply_to is None:
+        return None, route.to or ""
+    return _reply_target(conn, sender, route.reply_to)
+
+
+def _store_message(
+    conn: sqlite3.Connection, message: tuple[Any, ...], recipient_keys: list[str]
+) -> int:
+    """Insert the message (a new thread when ``thread`` is None) and one delivery per key."""
+    cursor = conn.execute(
+        "insert into messages(sender, recipient, thread, urgent, body, created) "
+        "values (?, ?, ?, ?, ?, ?)",
+        message,
+    )
+    message_id = int(cursor.lastrowid or 0)
+    if message[2] is None:
+        conn.execute("update messages set thread = id where id = ?", (message_id,))
+    conn.executemany(
+        "insert into deliveries(message_id, session_key, state) values (?, ?, 'pending')",
+        [(message_id, key) for key in recipient_keys],
+    )
+    return message_id
 
 
 def _touch(conn: sqlite3.Connection, who: Identity, now: datetime) -> str:
