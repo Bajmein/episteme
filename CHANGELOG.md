@@ -4,6 +4,8 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+## [0.27.0] - 2026-12-02
+
 ### Añadido
 
 - Un `reminder` sin `due` es para la próxima sesión del proyecto: sale una sola vez, en la sección «Para esta sesión» de su primera bienvenida (nunca en un reenvío tras compactar o `/clear`), y se archiva al mostrarse; si no cabe, queda para la siguiente. En `_shared` sigue exigiendo `due`. `/episteme:reminder` sin fecha crea uno así (#108).
@@ -507,7 +509,8 @@ Sin tag propio: salió dentro de `v0.3.3`.
 - Tools `search`, `read` y `links`; `remember` y `revise` con validación del esquema; `review` y `context`; los tools para hooks.
 - `scripts/migrate_omega.py` para migrar un export de OMEGA.
 
-[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.26.0...HEAD
+[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.27.0...HEAD
+[0.27.0]: https://github.com/Bajmein/episteme/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/Bajmein/episteme/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/Bajmein/episteme/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/Bajmein/episteme/compare/v0.23.0...v0.24.0
