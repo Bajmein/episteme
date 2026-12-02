@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import datetime as dt
 import hashlib
+import logging
 import os
 import sqlite3
 import stat
 import tarfile
 import tempfile
 import time
-from collections.abc import Generator
-from contextlib import contextmanager
 from pathlib import Path
 
 from episteme.vault import CONFIG_FILE, DOCS, READ_ONLY, Vault
@@ -26,6 +25,7 @@ TMP_GLOB = f"{TMP_PREFIX}*.tmp"
 # Docs zones hold third-party pages that /episteme-docs:docs can download again.
 SKIPPED_MODES = (READ_ONLY, DOCS)
 MESSAGES_DB = ".index/messages.db"
+logger = logging.getLogger(__name__)
 
 
 def _members(vault: Vault) -> list[tuple[str, os.stat_result]]:
@@ -42,51 +42,74 @@ def _members(vault: Vault) -> list[tuple[str, os.stat_result]]:
     return sorted(found, key=lambda item: item[0])
 
 
-@contextmanager
-def _messages_snapshot(vault: Vault, dest: Path) -> Generator[Path | None]:
-    """Consistent copy of ``messages.db`` (SQLite online backup) in ``dest``; None if absent."""
-    src = vault.root / MESSAGES_DB
-    if not src.is_file():
-        yield None
-        return
-    fd, tmp_name = tempfile.mkstemp(dir=dest, prefix=TMP_PREFIX, suffix=".tmp")
-    os.close(fd)
-    tmp = Path(tmp_name)
-    try:
-        source = sqlite3.connect(src)
-        target = sqlite3.connect(tmp)
+def _messages_files(vault: Vault) -> list[tuple[str, os.stat_result]]:
+    """``messages.db`` and its WAL, as stat entries for the seal (cheap: nothing is read)."""
+    found = []
+    for rel in (MESSAGES_DB, f"{MESSAGES_DB}-wal"):
         try:
-            source.backup(target)
-        finally:
-            target.close()
-            source.close()
-        yield tmp
-    finally:
-        tmp.unlink(missing_ok=True)
+            found.append((rel, (vault.root / rel).stat()))
+        except OSError:
+            continue  # Absent: the vault has no message database (or no WAL right now).
+    return found
 
 
-def _seal(members: list[tuple[str, os.stat_result]], snapshot: Path | None = None) -> str:
+def _seal(members: list[tuple[str, os.stat_result]]) -> str:
     lines = sorted(f"{rel}\0{st.st_mtime_ns}\0{st.st_size}" for rel, st in members)
-    if snapshot is not None:
-        # Hash of the copy: a fresh connection's data_version never changes, so it cannot tell.
-        lines.append(f"{MESSAGES_DB}\0{hashlib.sha256(snapshot.read_bytes()).hexdigest()}")
     return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()[:SEAL_LENGTH]
 
 
+def _copy_messages(vault: Vault, tmp_dir: Path) -> Path | None:
+    """Consistent copy of ``messages.db`` (SQLite online backup) in ``tmp_dir``.
+
+    None if the database is absent, locked or corrupt: the notes are backed up anyway.
+    """
+    src = vault.root / MESSAGES_DB
+    if not src.is_file():
+        return None
+    copy = tmp_dir / "messages.db"
+    try:
+        source = sqlite3.connect(f"{src.as_uri()}?mode=ro", uri=True)
+        try:
+            target = sqlite3.connect(copy)
+            try:
+                source.backup(target)
+            finally:
+                target.close()
+        finally:
+            source.close()
+    except (sqlite3.Error, OSError) as exc:
+        logger.warning("backup: skipping %s, %s", MESSAGES_DB, exc)
+        return None
+    return copy
+
+
 def run(vault: Vault, dest: Path, keep: int, now: dt.datetime | None = None) -> Path | None:
-    """Write a .tar.gz of the writable zones and episteme.toml to dest. None if unchanged."""
+    """Write a .tar.gz of the writable zones, episteme.toml and messages.db to dest.
+
+    None if unchanged.
+    """
     members = _members(vault)
+    seal = _seal(members + _messages_files(vault))
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)
 
-    with _messages_snapshot(vault, dest) as snapshot:
-        seal = _seal(members, snapshot)
-        if _unchanged(dest, seal):
-            final = None
-        else:
-            stamp = (now or dt.datetime.now(dt.UTC)).strftime(STAMP_FORMAT)
-            final = dest / f"{PREFIX}{stamp}-{seal}{SUFFIX}"
-            _write_archive(vault, members, dest, final, snapshot)
+    if _unchanged(dest, seal):
+        _rotate(dest, keep)
+        return None
+
+    stamp = (now or dt.datetime.now(dt.UTC)).strftime(STAMP_FORMAT)
+    # The database copy lives in the system temp dir, apart from the archives in ``dest``.
+    with tempfile.TemporaryDirectory(prefix="episteme-messages-") as tmp_dir:
+        snapshot = _copy_messages(vault, Path(tmp_dir))
+        if snapshot is None and (vault.root / MESSAGES_DB).is_file():
+            # The copy failed: seal without the database so that the next run retries it,
+            # but do not pile up identical database-less archives meanwhile.
+            seal = _seal(members)
+            if _unchanged(dest, seal):
+                _rotate(dest, keep)
+                return None
+        final = dest / f"{PREFIX}{stamp}-{seal}{SUFFIX}"
+        _write_archive(vault, members, dest, final, snapshot)
 
     _rotate(dest, keep)
     return final

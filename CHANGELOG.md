@@ -6,7 +6,7 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ### Añadido
 
-- El backup incluye `.index/messages.db` (la base de mensajes entre agentes) si existe, como copia consistente hecha con la API de backup de SQLite; un cambio solo en los mensajes también genera un backup nuevo (#100).
+- El backup incluye `.index/messages.db` (la base de mensajes entre agentes) si existe, como copia consistente hecha con la API de backup de SQLite; un cambio solo en los mensajes también genera un backup nuevo; si está bloqueada o dañada se omite con un aviso en el log y el resto se respalda igual (#100).
 
 ## [0.29.0] - 2026-12-02
 

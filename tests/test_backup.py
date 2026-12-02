@@ -117,3 +117,36 @@ def test_change_only_in_messages_db_creates_new_archive(vault: Path, tmp_path: P
     assert first is not None
     assert second is not None
     assert second != first
+
+
+def test_corrupt_messages_db_is_skipped_and_notes_are_still_backed_up(
+    vault: Path, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    db = vault / ".index" / "messages.db"
+    db.parent.mkdir(exist_ok=True)
+    db.write_bytes(b"this is not a sqlite database" * 100)
+
+    out = backup.run(Vault(vault), tmp_path / "bk", keep=3)
+
+    assert out is not None
+    assert ".index/messages.db" not in _names(out)
+    assert any(name.endswith(".md") for name in _names(out))
+    assert ".index/messages.db" in caplog.text
+
+
+def test_failed_messages_copy_is_retried_once_the_database_recovers(
+    vault: Path, tmp_path: Path
+) -> None:
+    db = vault / ".index" / "messages.db"
+    db.parent.mkdir(exist_ok=True)
+    db.write_bytes(b"this is not a sqlite database" * 100)
+    bk = tmp_path / "bk"
+    assert backup.run(Vault(vault), bk, keep=5, now=_at(1)) is not None
+    assert backup.run(Vault(vault), bk, keep=5, now=_at(2)) is None  # no pile-up
+
+    db.unlink()
+    _messages_db(vault, ["ya"])
+    out = backup.run(Vault(vault), bk, keep=5, now=_at(3))
+
+    assert out is not None
+    assert ".index/messages.db" in _names(out)
