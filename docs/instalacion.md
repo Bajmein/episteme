@@ -81,6 +81,8 @@ El plugin sigue a la versión del release y el servidor al tag fijado en cada pr
 
 Al abrir una sesión, el plugin avisa en verde si hay una versión nueva (`episteme vA.B.C disponible (tienes vX.Y.Z): …`); agy y Copilot CLI avisan igual con su copia del hook. Al verlo, actualiza el servidor y el plugin como en «Actualizar episteme». Si actualizas de otra forma (por ejemplo, con una tarea de mise), pon el comando en la variable de entorno `EPISTEME_UPDATE_HINT` y el aviso lo mostrará en vez de la pista por defecto. Detalle en [Aviso de versión nueva](hooks.md#aviso-de-versión-nueva).
 
+La config de cada proyecto (los hooks y permisos de `/episteme:setup`, y las copias de `/episteme:agy` y `/episteme:copilot`) se pone al día sola al abrir Claude Code en él. Para todos a la vez, con el plugin de agy y el de Copilot: `uv run --script <plugin>/hooks/episteme-sync.py --root <carpeta> --global`. Detalle en [Puesta al día de los proyectos](hooks.md#puesta-al-día-de-los-proyectos).
+
 Para desarrollar las skills desde un clone, `claude --plugin-dir plugin` en la raíz carga los archivos en su sitio para esa sesión (los cambios valen con `/reload-plugins`). También se puede instalar desde el clone (`claude plugin marketplace add ./` y el `install`), pero Claude Code copia el plugin a su caché: los cambios llegan solo al subir `version` y hacer `claude plugin update episteme@episteme`.
 
 ### `/episteme:setup`
@@ -132,7 +134,7 @@ El mismo plugin sirve a agy (Google Antigravity CLI): agy lee `plugin/.antigravi
 1. Comprueba `agy --version` y lee el registro de Claude Code (`claude mcp get episteme`).
 2. Si falta, propone instalar el plugin en agy (`agy plugin install <ruta del plugin | URL del repo>`).
 3. Escribe o fusiona `<proyecto>/.agents/mcp_config.json` con los mismos `command` y `args` del registro de Claude Code (sin `--directory` cuando apunta a la raíz del proyecto: agy no expande variables en esa config y lanza el servidor desde la carpeta donde corre) y `eager: true` para `context`, `search`, `read`, `remember` y `revise` (`agy mcp add` solo escribe en global).
-4. Copia `plugin/hooks/episteme-hook.py` a `<proyecto>/.agents/hooks/` y escribe o fusiona `<proyecto>/.agents/hooks.json` con la entrada `episteme` (`SessionStart` y `PreInvocation`, `uv run --quiet --script hooks/episteme-hook.py --client agy --event <evento>`). Si `~/.gemini/config/hooks.json` trae un hook `episteme`, propone quitarlo: duplicaría la bienvenida.
+4. Copia `plugin/hooks/episteme-hook.py` a `<proyecto>/.agents/hooks/` y escribe o fusiona `<proyecto>/.agents/hooks.json` con la entrada `episteme` de `plugin/skills/agy/hooks.json` (`SessionStart` y `PreInvocation`, `uv run --quiet --script hooks/episteme-hook.py --client agy --event <evento>`). Si `~/.gemini/config/hooks.json` trae un hook `episteme`, propone quitarlo: duplicaría la bienvenida.
 5. Si `~/.gemini/config/mcp_config.json` trae una entrada global `episteme`, explica que agy usa esa y no la del proyecto, y propone quitarla: sin eso la activación no queda hecha.
 6. Pregunta si añadir `.agents/` a `.git/info/exclude`.
 7. Lo comprueba con una ejecución corta de `agy -p … --mode plan` que muestra los tools `eager` del proyecto (`agy mcp list` no muestra el MCP de proyecto), y `/hooks` en una sesión de agy muestra `episteme`.
@@ -149,8 +151,11 @@ Todo lo que toca fuera del proyecto lo hace solo con la aprobación de la person
 GitHub Copilot CLI usa episteme con su propia config de proyecto, que solo carga si la carpeta es de confianza. `/episteme:copilot`, desde Claude Code y en un proyecto ya conectado con `/episteme:setup`:
 
 1. Comprueba `copilot --version` y lee el registro de Claude Code (`claude mcp get episteme`).
-2. Escribe o fusiona `<proyecto>/.github/mcp.json` con `episteme` (`"type": "local"`, el mismo `command` y los mismos `args` del registro, `"tools": ["*"]`). Claude Code no lee ese archivo.
-3. Copia `plugin/hooks/episteme-hook.py` a `<proyecto>/.github/hooks/` y escribe `<proyecto>/.github/hooks/episteme.json` con `sessionStart` y `userPromptSubmitted` (`uv run --quiet --script "$COPILOT_PROJECT_DIR/.github/hooks/episteme-hook.py" --client copilot --event <evento>`).
+2. Escribe o fusiona `<proyecto>/.github/mcp.json` con `episteme` (`"type": "local"`, el mismo `command` y los mismos `args` del registro, `"tools": ["*"]`). Claude Code no lee ese archivo. Copilot lee `.mcp.json` **o** `.github/mcp.json` de la raíz, nunca los dos: si la raíz tiene un `.mcp.json` (p. ej. para otro MCP), Copilot ignora `.github/mcp.json`. Entonces:
+   - si `.mcp.json` ya trae `episteme` (registro de Claude Code con `--scope project`), no hace nada más;
+   - si no lo trae y git no lo versiona, le añade `episteme` (`"type": "stdio"`, mismo `command` y `args`) y `"disabledMcpjsonServers": ["episteme"]` en `.claude/settings.local.json`, para que Claude Code no pida aprobarlo y siga con su registro local;
+   - si está versionado, no lo toca (llevaría rutas de la máquina al repo) y avisa de que Copilot no verá `episteme`.
+3. Copia `plugin/hooks/episteme-hook.py` a `<proyecto>/.github/hooks/` y `plugin/skills/copilot/episteme.json` a `<proyecto>/.github/hooks/episteme.json`, con `sessionStart` y `userPromptSubmitted` (`uv run --quiet --script "$COPILOT_PROJECT_DIR/.github/hooks/episteme-hook.py" --client copilot --event <evento>`).
 4. Escribe la regla `<proyecto>/.github/instructions/episteme.instructions.md` (`applyTo: "**"` y el cuerpo de `plugin/rules/AGENTS.md`).
 5. Pregunta si añadir esos archivos a `.git/info/exclude`.
 6. Lo comprueba con `copilot mcp list`; en una sesión de Copilot, `/env` lista el hook y el primer mensaje trae «episteme · welcome». El primer uso pide aprobar `episteme(*)`.

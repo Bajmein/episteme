@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      {
+        "type": "command",
+        "bash": "uv run --quiet --script \"$COPILOT_PROJECT_DIR/.github/hooks/episteme-hook.py\" --client copilot --event sessionStart",
+        "timeoutSec": 30
+      }
+    ],
+    "userPromptSubmitted": [
+      {
+        "type": "command",
+        "bash": "uv run --quiet --script \"$COPILOT_PROJECT_DIR/.github/hooks/episteme-hook.py\" --client copilot --event userPromptSubmitted",
+        "timeoutSec": 30
+      }
+    ]
+  }
+}

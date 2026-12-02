@@ -14,49 +14,32 @@ En Copilot CLI hay hooks de bienvenida (`sessionStart`) y de contexto por mensaj
 1. **Precondiciones.**
    - `copilot --version` responde. Si no, dilo y detente: no lo instales sin permiso.
    - El proyecto ya está conectado con `/episteme:setup`: `claude mcp get episteme` muestra el registro. Si no, pide correr `/episteme:setup` primero y detente. Anota su `command` y sus `args` tal cual, también `--directory` si lo lleva: Copilot lanza el servidor con esos `args`. No los inventes ni cambies el tag.
-2. **MCP del proyecto.** Escribe `<proyecto>/.github/mcp.json`. Si existe, léelo y fusiona: conserva los demás servidores y reemplaza solo `episteme`. Copilot solo lo carga si la carpeta es de confianza.
-
-   ```json
-   {
-     "mcpServers": {
-       "episteme": {
-         "type": "local",
-         "command": "<command del registro>",
-         "args": ["<args del registro, en el mismo orden>"],
-         "tools": ["*"]
-       }
-     }
-   }
-   ```
-
-3. **Hook.**
-   - Copia `${CLAUDE_SKILL_DIR}/../../hooks/episteme-hook.py` a `<proyecto>/.github/hooks/episteme-hook.py`. Para actualizarlo, vuelve a correr esta skill: la copia sale de la versión instalada del plugin.
-   - Escribe `<proyecto>/.github/hooks/episteme.json`:
+2. **MCP del proyecto.** Copilot lee `.mcp.json` **o** `.github/mcp.json` de la raíz, nunca los dos: si la raíz tiene `.mcp.json`, ignora `.github/mcp.json` (`copilot help mcp`). Copilot solo carga la config de workspace si la carpeta es de confianza.
+   - Escribe siempre `<proyecto>/.github/mcp.json`. Si existe, léelo y fusiona: conserva los demás servidores y reemplaza solo `episteme`.
 
      ```json
      {
-       "version": 1,
-       "hooks": {
-         "sessionStart": [
-           {
-             "type": "command",
-             "bash": "uv run --quiet --script \"$COPILOT_PROJECT_DIR/.github/hooks/episteme-hook.py\" --client copilot --event sessionStart",
-             "timeoutSec": 30
-           }
-         ],
-         "userPromptSubmitted": [
-           {
-             "type": "command",
-             "bash": "uv run --quiet --script \"$COPILOT_PROJECT_DIR/.github/hooks/episteme-hook.py\" --client copilot --event userPromptSubmitted",
-             "timeoutSec": 30
-           }
-         ]
+       "mcpServers": {
+         "episteme": {
+           "type": "local",
+           "command": "<command del registro>",
+           "args": ["<args del registro, en el mismo orden>"],
+           "tools": ["*"]
+         }
        }
      }
      ```
 
-   El script lee `.github/mcp.json`, lanza el servidor, llama a `context` y devuelve `additionalContext`. Ante cualquier fallo devuelve `{}` y no frena a Copilot.
-4. **Regla.** Escribe `<proyecto>/.github/instructions/episteme.instructions.md` con este frontmatter y, debajo, el cuerpo de `${CLAUDE_SKILL_DIR}/../../rules/AGENTS.md` tal cual:
+   - Si la raíz tiene `.mcp.json`:
+     - Ya trae `episteme` (registro de Claude Code con `--scope project`): nada más, Copilot lo lee.
+     - No trae `episteme` y git no lo versiona (`git ls-files --error-unmatch .mcp.json` falla): añade a sus `mcpServers` `"episteme": {"type": "stdio", "command": …, "args": […]}` con el mismo registro, y `"disabledMcpjsonServers": ["episteme"]` en `<proyecto>/.claude/settings.local.json` (fusiona, con un respaldo antes), para que Claude Code no pida aprobarlo y siga con su registro local.
+     - No trae `episteme` y está versionado: no lo toques (llevaría rutas de la máquina al repo). Di a la persona que Copilot no verá `episteme` mientras siga así.
+3. **Hook.**
+   - Copia `${CLAUDE_SKILL_DIR}/../../hooks/episteme-hook.py` a `<proyecto>/.github/hooks/episteme-hook.py`. Al abrir Claude Code en el proyecto, el plugin pone al día la copia, `episteme.json`, la regla y la entrada de `.mcp.json` (`hooks/episteme-sync.py`); también sirve volver a correr esta skill.
+   - Copia `${CLAUDE_SKILL_DIR}/episteme.json` a `<proyecto>/.github/hooks/episteme.json`, tal cual.
+
+   El script lee `.github/mcp.json` (aunque Copilot use `.mcp.json`), lanza el servidor, llama a `context` y devuelve `additionalContext`. Ante cualquier fallo devuelve `{}` y no frena a Copilot.
+4. **Regla.** Escribe `<proyecto>/.github/instructions/episteme.instructions.md` con este frontmatter, una línea en blanco y el cuerpo de `${CLAUDE_SKILL_DIR}/../../rules/AGENTS.md` tal cual:
 
    ```markdown
    ---
@@ -67,7 +50,7 @@ En Copilot CLI hay hooks de bienvenida (`sessionStart`) y de contexto por mensaj
 5. **Git.** Pregunta si añadir a `.git/info/exclude` `.github/mcp.json`, `.github/hooks/episteme*` y `.github/instructions/episteme.instructions.md` (la config es de la máquina, como `.mcp.json` en `setup`). Solo con un sí.
 6. **Aviso esperado.** Si el proyecto tiene hooks de Claude Code con `"type": "mcp_tool"` (en `.claude/settings.local.json` o `.claude/settings.json`), Copilot lee ese archivo como «repository settings» y lo descarta entero con `Invalid hook type`: Copilot no tiene `mcp_tool`. Explícalo a la persona: los hooks de Claude Code siguen igual y Copilot usa los suyos de `.github/hooks/`. No lo intentes arreglar.
 7. **Comprobación.**
-   - `copilot mcp list` muestra `episteme` (workspace).
+   - `copilot mcp list` muestra `episteme` (workspace). Si no sale, revisa el paso 2: un `.mcp.json` en la raíz sin `episteme` lo tapa.
    - Pide a la persona abrir `copilot` en el proyecto: `/env` lista `episteme.json` y el primer mensaje trae «episteme · welcome».
    - El primer uso de un tool pide aprobar `episteme(*)`: que elija «siempre».
 8. **Plugin (opcional, global).** Para tener las skills en Copilot: `copilot plugin marketplace add Bajmein/episteme` y `copilot plugin install episteme@episteme`. Solo con la aprobación de la persona. Si Copilot avisa por `hooks/hooks.json` (son los hooks de Claude Code), anótalo en el informe sin intentar arreglarlo.

@@ -4,6 +4,15 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+### Añadido
+
+- La config de episteme de cada proyecto se pone al día sola con el plugin instalado (#126). `plugin/hooks/episteme-sync.py` refresca las copias de `episteme-hook.py` de agy y Copilot CLI, `.agents/hooks.json`, los `eager` de `.agents/mcp_config.json`, `.github/hooks/episteme.json` y la regla de Copilot, y añade a `.claude/settings*.json` los hooks y permisos de `/episteme:setup` que falten (sin tocar matchers, con respaldo `.bak-episteme-v<versión>`). Corre al abrir Claude Code en el proyecto (hook `SessionStart` `startup` del plugin, que lo dice en verde) y a mano con `uv run --script <plugin>/hooks/episteme-sync.py --root <carpeta> --global`, que además reinstala el plugin de agy si quedó atrás y actualiza el de Copilot CLI. `--check` solo informa.
+- Plantillas `plugin/skills/agy/hooks.json` y `plugin/skills/copilot/episteme.json`, que copian `/episteme:agy`, `/episteme:copilot` y la puesta al día.
+
+### Corregido
+
+- Copilot CLI no veía `episteme` en un proyecto con `.mcp.json` en la raíz: Copilot ignora `.github/mcp.json` en ese caso. `/episteme:copilot` y la puesta al día añaden `episteme` a un `.mcp.json` no versionado (con `disabledMcpjsonServers` en `.claude/settings.local.json`, para que Claude Code siga con su registro) y avisan si está versionado (#126).
+
 ## [0.28.0] - 2026-12-02
 
 ### Añadido

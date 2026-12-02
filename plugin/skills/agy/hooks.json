@@ -1,0 +1,10 @@
+{
+  "episteme": {
+    "SessionStart": [
+      { "type": "command", "command": "uv run --quiet --script hooks/episteme-hook.py --client agy --event SessionStart", "timeout": 30 }
+    ],
+    "PreInvocation": [
+      { "type": "command", "command": "uv run --quiet --script hooks/episteme-hook.py --client agy --event PreInvocation", "timeout": 30 }
+    ]
+  }
+}
