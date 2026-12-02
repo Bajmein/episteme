@@ -18,6 +18,7 @@ from typing import IO
 import tomlkit
 
 from episteme.errors import (
+    NOT_FOUND,
     OUTSIDE_VAULT,
     READ_ONLY_ZONE,
     EpistemeError,
@@ -255,6 +256,17 @@ def _with_recall_groups(text: str, groups: list[list[str]]) -> str:
         recall["groups"] = groups
     elif "groups" in recall:
         del recall["groups"]
+    return tomlkit.dumps(doc)
+
+
+def _without_zone(text: str, name: str) -> str | None:
+    """``text`` (episteme.toml) without the table of zone ``name``; None if it is not there."""
+    doc = tomlkit.parse(text)
+    zones = doc.get("zones") or {}
+    key = next((k for k in zones if _zone_name(k) == name), None)
+    if key is None:
+        return None
+    del zones[key]
     return tomlkit.dumps(doc)
 
 
@@ -629,11 +641,43 @@ class Vault:
                 recall = _load_recall(tomllib.loads(text))
             except StartupError as exc:
                 raise invalid(f"{exc} Change the groups and try again.") from exc
-            mode = stat.S_IMODE(os.stat(path).st_mode)
-            self.write_atomic(CONFIG_FILE, text)
-            os.chmod(path, mode)
+            self._write_config(text)
         self.config = replace(self.config, recall=recall)
         return recall
+
+    def _write_config(self, text: str) -> None:
+        """Replace episteme.toml with ``text``, keeping the file mode."""
+        path = self.root / CONFIG_FILE
+        mode = stat.S_IMODE(os.stat(path).st_mode)
+        self.write_atomic(CONFIG_FILE, text)
+        os.chmod(path, mode)
+
+    def zone_removed_text(self, name: str) -> str:
+        """The text of episteme.toml without zone ``name``, checked by the startup parser.
+
+        Call it under ``write_lock``; ``not_found`` if the file has no such zone any more.
+        """
+        text = _without_zone((self.root / CONFIG_FILE).read_text(encoding="utf-8"), name)
+        if text is None:
+            raise EpistemeError(
+                NOT_FOUND,
+                f'zone "{name}" is not in episteme.toml any more. '
+                "Another process removed it: restart the server.",
+            )
+        try:
+            _load_zones(tomllib.loads(text))
+        except StartupError as exc:
+            raise invalid(f"{exc} Fix episteme.toml by hand and try again.") from exc
+        return text
+
+    def write_zones(self, text: str) -> None:
+        """Write ``text`` (from ``zone_removed_text``) to episteme.toml and reload the zones.
+
+        Call it under ``write_lock``; other processes see the change from their next start.
+        """
+        zones = _load_zones(tomllib.loads(text))
+        self._write_config(text)
+        self.config = replace(self.config, zones=zones)
 
     def create_exclusive(self, rel: str, text: str) -> bool:
         """Create ``rel`` only if it does not exist yet; False if it already does."""

@@ -9,6 +9,7 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 ### Añadido
 
 - Un `reminder` sin `due` es para la próxima sesión del proyecto: sale una sola vez, en la sección «Para esta sesión» de su primera bienvenida (nunca en un reenvío tras compactar o `/clear`), y se archiva al mostrarse; si no cabe, queda para la siguiente. En `_shared` sigue exigiendo `due`. `/episteme:reminder` sin fecha crea uno así (#108).
+- `docs(action="remove", suite)`: quita una suite de documentación entera, sin borrarla. Mueve la carpeta a `.index/trash/<zona con - por />-<fecha>/` (la única vía de vuelta: las zonas `docs` no están en el backup), borra su bandeja, quita su `[zones."docs/<suite>"]` de `episteme.toml` (el resto del archivo y su modo quedan igual) y saca sus notas del índice. Solo acepta zonas `docs`; las páginas sueltas siguen con `status: deprecated`. Los otros procesos del servidor conservan la zona hasta reiniciar.
 
 ## [0.26.0] - 2026-12-02
 

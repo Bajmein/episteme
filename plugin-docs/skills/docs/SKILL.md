@@ -8,7 +8,7 @@ argument-hint: "[suite en lenguaje natural]"
 
 Argumentos: $ARGUMENTS
 
-Una **suite** es una zona del vault con `mode = "docs"` (`docs/mise`, `docs/uv`…): páginas de documentación de terceros copiadas tal cual. Solo `docs(action="write")` las cambia. episteme no tiene HTTP: las descarga el script de esta skill, en la máquina de la persona, y deja cada cuerpo en la **bandeja** de la suite (`.index/docs-inbox/<suite>/<hash>.md`, dentro del vault), de donde `docs(action="write", body_ref=<hash>)` lo toma: ningún cuerpo de página pasa por tu contexto. Nunca se editan las suites a mano ni con Bash, Read, Edit o Write. La única excepción es el script, que escribe solo en la carpeta `inbox` que da `docs(action="status")`; nada más del vault se toca fuera de los tools.
+Una **suite** es una zona del vault con `mode = "docs"` (`docs/mise`, `docs/uv`…): páginas de documentación de terceros copiadas tal cual. Solo `docs(action="write")` las cambia, y `docs(action="remove")` las quita enteras (la papelera está en `.index/trash/`). episteme no tiene HTTP: las descarga el script de esta skill, en la máquina de la persona, y deja cada cuerpo en la **bandeja** de la suite (`.index/docs-inbox/<suite>/<hash>.md`, dentro del vault), de donde `docs(action="write", body_ref=<hash>)` lo toma: ningún cuerpo de página pasa por tu contexto. Nunca se editan las suites a mano ni con Bash, Read, Edit o Write. La única excepción es el script, que escribe solo en la carpeta `inbox` que da `docs(action="status")`; nada más del vault se toca fuera de los tools.
 
 Herramientas: los tools de episteme son diferidos. Cárgalos antes de empezar: `ToolSearch select:mcp__episteme__docs,mcp__episteme__read`. Si no aparecen, dilo y detente.
 
@@ -61,4 +61,10 @@ El subagente devuelve lo que escribió y lo que falló. Cierra con una tabla fin
 ## Límites
 
 - Una segunda corrida seguida tiene que dar 0 cambiadas; si no, la fuente cambia en cada descarga (fechas, contadores): dilo en vez de escribir otra vez.
-- `docs(action="write")` responde `read_only_zone` fuera de una zona `docs` y `outside_vault` si `path` se sale de la suite. No lo rodees: el `episteme.toml` lo cambia la persona.
+- `docs(action="write")` responde `read_only_zone` fuera de una zona `docs` y `outside_vault` si `path` se sale de la suite. No lo rodees: el `episteme.toml` lo cambia la persona (salvo que `docs(action="remove")` quita la zona de una suite).
+
+## Quitar una suite
+
+Solo si la persona lo pide («quita la suite render»): `docs(action="remove", suite="<suite>")`. No hay forma de quitar una página suelta: las que desaparecen se marcan `deprecated`. No borra nada; mueve la carpeta a `<vault>/.index/trash/<suite con - por />-<fecha>/`, quita su zona de `episteme.toml`, borra su bandeja y la saca del índice. Responde `{"suite", "removed", "trash", "notes"}`: dile a la persona la ruta de `trash`.
+
+Para recuperarla (lo hace la persona, a mano): mover esa carpeta de `.index/trash/` de vuelta a `docs/<suite>`, volver a declarar `[zones."docs/<suite>"]` con `mode = "docs"` en `episteme.toml` y reiniciar Claude Code.
