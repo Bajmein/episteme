@@ -9,6 +9,7 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 - `[recall] groups` en `episteme.toml`: grupos de proyectos hermanos. El recall por mensaje busca también en los otros proyectos del grupo (como mucho 2 de las 5 memorias, con el proyecto en su línea: `- [decision p4 · otro] …`) y mide en todo el grupo qué palabras son poco frecuentes (#95).
 - Hook `Stop` (`context` con `${last_assistant_message}`): guarda los identificadores de la respuesta del agente (correos, rutas, nombres con punto, código y nombres propios) y el recall del mensaje siguiente los usa, aunque el mensaje sea solo una captura. No devuelve nada. Vuelve a correr `/episteme:setup` para añadirlo (#95).
 - Una memoria sugerida por el recall puede volver a sugerirse tras 10 mensajes; antes no volvía hasta compactar o limpiar. Las de la bienvenida siguen sin repetirse (#95).
+- `scripts/measure_prompt_recall.py`: mide, desde los transcripts de Claude Code, qué memorias sugiere el recall por mensaje, cuáles se leen y qué palabra del mensaje las trajo (#98).
 
 ### Corregido
 

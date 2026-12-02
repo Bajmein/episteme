@@ -164,6 +164,20 @@ Imprime una tabla por memoria (entregas por hook, lecturas del agente, las que o
 
 Límites: una fila de `context` no distingue la bienvenida del recall, así que se cuentan juntas (`welcome` es solo el subconjunto con `mode=welcome`); las entregas sin sesión no se pueden emparejar con una lectura y cuentan como no seguidas.
 
+## Medir qué trae el recall por mensaje
+
+`activity.db` no guarda el mensaje, así que no dice qué palabra trajo cada memoria del recall por mensaje (`UserPromptSubmit`). Este script lo saca de los transcripts de Claude Code: cada bloque «memorias que pueden venir al caso» es una entrega por memoria, con el mensaje que la disparó, las palabras de ese mensaje (o de la respuesta anterior) que están en el título, los tags o los keywords de la memoria, y si un `read` de esa memoria llegó en el mismo turno, más tarde en la sesión o nunca. Es de solo lectura: lee los transcripts y las notas entregadas, no abre el índice ni `activity.db` y no escribe nada.
+
+```bash
+uv run scripts/measure_prompt_recall.py --vault ~/.episteme [--transcripts ~/.claude/projects] [--days 30] [--top 30] [--show] [--examples 15]
+```
+
+El directorio por defecto es `$CLAUDE_CONFIG_DIR/projects` o, si no está, `~/.claude/projects`. Para medir varios directorios de configuración, repite `--transcripts`. Se saltan los transcripts de subagentes (`subagents/`) y un mismo bloque que aparece en dos archivos (al retomar una sesión) cuenta una vez.
+
+Imprime (a) el resumen: sesiones, mensajes con recall, entregas y el porcentaje leído en el turno, después o nunca; (b) las entregas por origen del mensaje: `persona` (también lo escrito a mitad de turno), `claude-code` (notificaciones, mensajes de otras sesiones y el resumen de continuación, que el recall ya no usa desde el #96) y `sin mensaje`; (c) los términos disparadores, los `--top` con más entregas nunca leídas, con cuántas memorias y mensajes distintos trajeron; (d) las entregas por procedencia de la memoria (propio, `_shared` u otro proyecto del grupo). Con `--show` añade (e) `--examples` entregas nunca leídas con un fragmento del mensaje; sin `--show` no se imprime texto de los mensajes.
+
+Límites: los términos se recalculan sin la rareza del momento (dependía del índice de entonces), así que una palabra frecuente puede salir aunque esa vez no fuera la que decidió; los transcripts que Claude Code ya borró (`cleanupPeriodDays`) no cuentan.
+
 ## Medir el grafo de enlaces
 
 Para decidir si conviene que los hooks sugieran memorias vecinas por `related`, el script mide cuánto grafo hay de verdad entre las memorias. Es de solo lectura: recorre el vault con `Vault.iter_notes` y `parse`, y no abre ni crea el índice.
