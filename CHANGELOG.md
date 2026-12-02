@@ -16,6 +16,7 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 ### Corregido
 
 - `new_tags` de `remember` ya no da por nueva una etiqueta que existe con otras mayúsculas (`Pieza/Hooks` si ya está `pieza/hooks`) (#109).
+- En Windows, dos sesiones que escriben el mismo vault ya no fallan con `Error executing tool` cuando una guarda una nota que la otra está leyendo: `os.replace` se reintenta hasta 2 s (#119).
 
 ## [0.27.0] - 2026-12-02
 

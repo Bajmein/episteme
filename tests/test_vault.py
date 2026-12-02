@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -276,6 +277,47 @@ def test_temporary_files_are_never_notes(vault: Path, monkeypatch: pytest.Monkey
     v.create_exclusive("plans/b.md", "two\n")
     assert len(seen) == 2
     assert all(is_ignored(PurePosixPath(name).name) for name in seen)
+
+
+def test_atomic_write_retries_while_windows_holds_the_note_open(
+    vault: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+    real_replace = os.replace
+
+    def replace(src: str, dst: str) -> None:
+        calls.append(str(src))
+        if len(calls) <= 2:
+            raise PermissionError(13, "Access is denied")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(os, "replace", replace)
+
+    Vault(vault).write_atomic("plans/a.md", "two\n")
+
+    assert (vault / "plans" / "a.md").read_text(encoding="utf-8") == "two\n"
+    assert len(calls) == 3
+    assert not [p for p in (vault / "plans").iterdir() if ".tmp-" in p.name]
+
+
+def test_atomic_write_raises_permission_error_at_once_outside_windows(
+    vault: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+
+    def replace(src: str, dst: str) -> None:
+        calls.append(str(src))
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(os, "replace", replace)
+
+    with pytest.raises(PermissionError):
+        Vault(vault).write_atomic("plans/a.md", "two\n")
+
+    assert len(calls) == 1
+    assert not [p for p in (vault / "plans").iterdir() if ".tmp-" in p.name]
 
 
 def test_atomic_write_and_exclusive_create(vault: Path) -> None:
