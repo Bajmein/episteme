@@ -4,6 +4,8 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+## [0.28.0] - 2026-12-02
+
 ### Añadido
 
 - Aviso de versión nueva al abrir una sesión, en Claude Code, agy y Copilot CLI (#120). `plugin/hooks/episteme-hook.py` compara la versión instalada con el último tag `v*` del repo (`git ls-remote` por https y luego por ssh, con la respuesta guardada un día en `~/.cache/episteme/update.json`) y, si hay una más nueva, lo muestra a la persona: en verde en Claude Code (hook nuevo `SessionStart` `startup` del plugin, `--client claude`), como línea `progress` en Copilot CLI y como `errorMessage` en agy, solo en interactivo. La pista que sigue al aviso sale de `EPISTEME_UPDATE_HINT`. agy y Copilot CLI lo reciben al volver a correr `/episteme:agy` o `/episteme:copilot`.
@@ -524,7 +526,8 @@ Sin tag propio: salió dentro de `v0.3.3`.
 - Tools `search`, `read` y `links`; `remember` y `revise` con validación del esquema; `review` y `context`; los tools para hooks.
 - `scripts/migrate_omega.py` para migrar un export de OMEGA.
 
-[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.27.0...HEAD
+[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.28.0...HEAD
+[0.28.0]: https://github.com/Bajmein/episteme/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/Bajmein/episteme/compare/v0.26.0...v0.27.0
 [0.26.0]: https://github.com/Bajmein/episteme/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/Bajmein/episteme/compare/v0.24.0...v0.25.0
