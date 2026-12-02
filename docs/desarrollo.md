@@ -95,7 +95,7 @@ El MCP `codescene` deja medir el code health en local, sin esperar al check del 
 - Antes de terminar, `pre_commit_code_health_safeguard` en verde.
 - Sin el MCP, basta el check del PR.
 
-Instalación (opcional, es de cada persona: el MCP no es una dependencia del repo): el binario `cs-mcp` se instala siguiendo la documentación de [codehealth-mcp](https://github.com/codescene-oss/codehealth-mcp). Se registra una vez, para todos los proyectos, con `claude mcp add --scope user codescene -e CS_DISABLE_VERSION_CHECK=1 -- cs-mcp`. La primera vez hay que iniciar sesión con la tool `login`, que abre el navegador. Las instrucciones originales (en inglés) están en [AGENTS-standalone.md](https://github.com/codescene-oss/codehealth-mcp/blob/main/docs/AGENTS-standalone.md).
+Instalación (opcional, es de cada persona: el MCP no es una dependencia del repo): el binario `cs-mcp` se instala siguiendo la documentación de [codehealth-mcp](https://github.com/codescene-oss/codehealth-mcp). Se registra por proyecto: un `.mcp.json` en la raíz del repo, que no se versiona (añádelo a `.git/info/exclude`), con el servidor `codescene` que lanza `cs-mcp` y `CS_DISABLE_VERSION_CHECK=1` en su `env`. Claude Code lo carga cuando está aprobado en `enabledMcpjsonServers` de `.claude/settings.local.json`. Así sirve a todas las cuentas de Claude Code que abran el repo, sin registrarlo en cada una. La primera vez hay que iniciar sesión con la tool `login`, que abre el navegador. Las instrucciones originales (en inglés) están en [AGENTS-standalone.md](https://github.com/codescene-oss/codehealth-mcp/blob/main/docs/AGENTS-standalone.md).
 
 ## Medir variantes de búsqueda
 
