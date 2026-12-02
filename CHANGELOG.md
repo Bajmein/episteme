@@ -4,6 +4,8 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+## [0.24.0] - 2026-12-02
+
 ### Añadido
 
 - `[recall] groups` en `episteme.toml`: grupos de proyectos hermanos. El recall por mensaje busca también en los otros proyectos del grupo (como mucho 2 de las 5 memorias, con el proyecto en su línea: `- [decision p4 · otro] …`) y mide en todo el grupo qué palabras son poco frecuentes (#95).
@@ -486,7 +488,8 @@ Sin tag propio: salió dentro de `v0.3.3`.
 - Tools `search`, `read` y `links`; `remember` y `revise` con validación del esquema; `review` y `context`; los tools para hooks.
 - `scripts/migrate_omega.py` para migrar un export de OMEGA.
 
-[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.23.0...HEAD
+[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/Bajmein/episteme/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/Bajmein/episteme/compare/v0.22.1...v0.23.0
 [0.22.1]: https://github.com/Bajmein/episteme/compare/v0.22.0...v0.22.1
 [0.22.0]: https://github.com/Bajmein/episteme/compare/v0.21.0...v0.22.0

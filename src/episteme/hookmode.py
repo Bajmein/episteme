@@ -1,5 +1,5 @@
 """Output format per ``hook_event``: a hookSpecificOutput JSON object, plain compaction
-instructions for PreCompact, or nothing for the silent events (PostCompact, SessionEnd)."""
+instructions for PreCompact, or nothing for the silent events (PostCompact, SessionEnd, Stop)."""
 
 from __future__ import annotations
 
