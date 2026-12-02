@@ -104,6 +104,16 @@ def test_setup_settings_has_hooks() -> None:
     assert "hooks" in settings
 
 
+@pytest.mark.parametrize(
+    ("skill", "template"), [("agy", "hooks.json"), ("copilot", "episteme.json")]
+)
+def test_agy_and_copilot_skills_copy_their_hook_template(skill: str, template: str) -> None:
+    _json(SKILLS / skill / template)
+    text = (SKILLS / skill / "SKILL.md").read_text(encoding="utf-8")
+
+    assert f"${{CLAUDE_SKILL_DIR}}/{template}" in text
+
+
 def test_docs_check_body_hash_matches_episteme() -> None:
     from episteme.docs import body_hash
 

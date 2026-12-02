@@ -8,7 +8,7 @@
 
 Los hooks son `type: "mcp_tool"` y llaman a los mismos tools. En `UserPromptSubmit`, `SessionStart`, `PreToolUse` y `PostToolUse` el tool devuelve el objeto JSON `{"hookSpecificOutput": {"hookEventName", "additionalContext"}}` (en Claude Code 2.1.322 el texto plano de un hook `mcp_tool` no llega al modelo); en `SessionStart` puede llevar además un `systemMessage` para la persona; en `PostCompact`, `SessionEnd` y `Stop`, nada. En `PreCompact`, `session(action="gate")` devuelve **texto plano**: las instrucciones para que el resumen de la compactación termine con el estado de la sesión al día entre `<estado-sesion>` y `</estado-sesion>`. Claude Code añade el stdout de un `PreCompact` que no bloquea a las instrucciones del resumen (manual o automático; comprobado con un hook `mcp_tool` en Claude Code 2.1.330) y se lo muestra a la persona; nunca empieza por `{`, que Claude Code leería como JSON (ver [Estado de la sesión](sesion.md)). Sin nada que decir, la salida es una cadena vacía. Los tools nunca devuelven `decision`, `permissionDecision` ni `continue: false`: ningún hook de episteme bloquea. La única excepción es `plugin/hooks/digest-allow.py`, que solo devuelve `permissionDecision: "allow"` para el script del extractor (ver [Estado de la sesión](sesion.md)).
 
-agy y Copilot CLI no tienen hooks `mcp_tool`. `/episteme:agy` y `/episteme:copilot` copian a cada proyecto `plugin/hooks/episteme-hook.py`, un hook `command` que hace de cliente MCP de un solo uso: lanza el servidor con la config MCP del proyecto (`.agents/mcp_config.json` o `.github/mcp.json`), llama a `context` y responde en el formato de cada cliente (`injectSteps` en agy, `additionalContext` en Copilot). Solo cubre dos eventos: al empezar, `context(mode="welcome")`; con cada mensaje de 15 caracteres o más, sin contar un `/comando` inicial (en agy, solo en la primera llamada al modelo), `context(mode="task")` con 800 tokens. Ante cualquier fallo responde `{}`. Al empezar, además avisa si hay una versión nueva (ver [Aviso de versión nueva](#aviso-de-versión-nueva)). Detalle en [agy](instalacion.md#agy-opcional) y [Copilot CLI](instalacion.md#copilot-cli-opcional).
+agy y Copilot CLI no tienen hooks `mcp_tool`. `/episteme:agy` y `/episteme:copilot` copian a cada proyecto `plugin/hooks/episteme-hook.py`, un hook `command` que hace de cliente MCP de un solo uso: lanza el servidor con la config MCP del proyecto (`.agents/mcp_config.json` o `.github/mcp.json`), llama a `context` y responde en el formato de cada cliente (`injectSteps` en agy, `additionalContext` en Copilot). Solo cubre dos eventos: al empezar, `context(mode="welcome")`; con cada mensaje de 15 caracteres o más, sin contar un `/comando` inicial (en agy, solo en la primera llamada al modelo), `context(mode="task")` con 800 tokens. Ante cualquier fallo responde `{}`. Al empezar, además avisa si hay una versión nueva (ver [Aviso de versión nueva](#aviso-de-versión-nueva)). Las copias se ponen al día solas (ver [Puesta al día de los proyectos](#puesta-al-día-de-los-proyectos)). Detalle en [agy](instalacion.md#agy-opcional) y [Copilot CLI](instalacion.md#copilot-cli-opcional).
 
 Bloque para el `settings.json` del proyecto:
 
@@ -108,7 +108,24 @@ Al abrir una sesión, `plugin/hooks/episteme-hook.py` compara la versión instal
 - El último tag sale de `git ls-remote --tags` contra `https://github.com/Bajmein/episteme` y, si falla, contra `git@github.com:Bajmein/episteme.git` (sin pedir credenciales, 5 s por intento). Sin red ni credencial no hay aviso.
 - La respuesta, también un fallo, se guarda un día en `~/.cache/episteme/update.json`: en el resto de los inicios del día no hay red.
 - Tras el aviso va una pista de qué hacer: la de `EPISTEME_UPDATE_HINT` si está definida (por ejemplo, `mise run update`) o, si no, `mira «Actualizar episteme» en /episteme:setup`.
-- No actualiza nada ni se puede desactivar. Las copias de `episteme-hook.py` de agy y Copilot de una versión anterior no avisan hasta volver a correr `/episteme:agy` o `/episteme:copilot`.
+- El aviso no actualiza nada ni se puede desactivar. Las copias de `episteme-hook.py` de agy y Copilot de una versión anterior no avisan hasta que se ponen al día (siguiente sección).
+
+## Puesta al día de los proyectos
+
+`plugin/hooks/episteme-sync.py` (solo biblioteca estándar, sin red) pone la config de episteme de un proyecto al día con el plugin donde vive. Cada parte solo si el proyecto ya la tiene:
+
+| Cliente | Cuándo | Qué pone al día |
+|---|---|---|
+| agy | Hay `.agents/hooks/episteme-hook.py` o `episteme` en `.agents/hooks.json` | La copia del hook, la clave `episteme` de `.agents/hooks.json` (de `plugin/skills/agy/hooks.json`) y `eager` en `context`, `search`, `read`, `remember` y `revise` de `.agents/mcp_config.json`, sin tocar `command` ni `args`. Avisa si `~/.gemini/config/mcp_config.json` define `episteme`: tapa el del proyecto |
+| Copilot CLI | Hay `.github/hooks/episteme-hook.py` o `.github/hooks/episteme.json` | La copia del hook, `.github/hooks/episteme.json` (de `plugin/skills/copilot/episteme.json`), la regla `.github/instructions/episteme.instructions.md` y la entrada de `.mcp.json` (ver [Copilot CLI](instalacion.md#copilot-cli-opcional)) |
+| Claude Code | Un `.claude/settings.json` o `.claude/settings.local.json` con un hook `mcp_tool` de `episteme` | Contra `plugin/skills/setup/settings.json`: un hook es `(evento, tool, mode o action)`. Si falta, se añade con el matcher de la plantilla; si tiene otro `input`, se cambia solo el `input` (su matcher y su `timeout` quedan); si sobra, solo se informa. Añade las reglas de `allow` y `deny` que falten. Antes del primer cambio guarda `<archivo>.bak-episteme-v<versión>` |
+
+Se dispara de dos formas:
+
+- **Al abrir Claude Code** (`SessionStart` `startup`): `episteme-hook.py --client claude` lo corre sobre el proyecto abierto, solo archivos. Si cambió algo, lo dice en la misma línea verde del aviso de versión (`episteme puso al día N archivos de este proyecto: …`). Un fallo va a stderr y no cambia nada más.
+- **A mano o desde un actualizador**: `uv run --script <plugin>/hooks/episteme-sync.py --root <carpeta> [--root …] --global` recorre las carpetas (7 niveles, sin enlaces simbólicos, `node_modules`, `.git` ni `.venv`) y, con `--global`, reinstala el plugin de agy (`agy plugin install`) si su versión no es la del plugin y corre `copilot plugin update episteme@episteme` si Copilot lo tiene. `--project <dir>` pone al día uno solo y `--check` dice qué cambiaría sin escribir. Sale siempre con 0: un proyecto roto no frena a los demás.
+
+La versión del servidor no la toca: un registro con `uvx …@vX.Y.Z` se cambia como en «Actualizar episteme» de `/episteme:setup`.
 
 ## Tools quitados
 

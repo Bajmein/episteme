@@ -23,6 +23,11 @@ and Claude Code (``--client claude``, registered by the plugin's ``hooks.json``)
 green ``systemMessage``; with ``claude`` the server is not started. The hint after the
 notice comes from ``EPISTEME_UPDATE_HINT``.
 
+With ``claude`` it also brings the open project's episteme config up to date with the
+plugin (``episteme-sync.py`` next to it: hook copies, templates, settings), files only, and
+adds a line to the same ``systemMessage`` when something changed. A failed sync only goes to
+stderr.
+
 Usage: ``episteme-hook.py --client agy|claude|copilot --event <event>``, with the hook's
 JSON on stdin. It never blocks the client: on any failure it prints ``{}`` and one line on
 stderr. ``/episteme:agy`` and ``/episteme:copilot`` copy it into each project.
@@ -32,6 +37,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import importlib.util
 import json
 import os
 import re
@@ -238,10 +244,41 @@ def plugin_version() -> str:
     return json.loads(manifest.read_text(encoding="utf-8"))["version"]
 
 
+def project_sync(data: dict[str, Any]) -> str:
+    """Sync the session's project (``cwd``) with the plugin: a line for the person, or ""."""
+    if not data.get("cwd"):
+        return ""
+    try:
+        path = Path(__file__).resolve().with_name("episteme-sync.py")
+        spec = importlib.util.spec_from_file_location("episteme_sync", path)
+        if spec is None or spec.loader is None:
+            raise ImportError(f"no se pudo cargar {path}")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module  # dataclasses look their module up there
+        spec.loader.exec_module(module)
+        report = module.sync_project(Path(data["cwd"]))
+    except Exception as exc:  # a failed sync must not cost the session its notice
+        print(f"episteme-sync: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return ""
+    if not report.changed:
+        return ""
+    root = Path(data["cwd"]).resolve()
+    names = [_relative(line, root) for line in report.lines if not line.startswith("aviso")]
+    files = "1 archivo" if report.changed == 1 else f"{report.changed} archivos"
+    return f"episteme puso al día {files} de este proyecto: {', '.join(names)}"
+
+
+def _relative(line: str, root: Path) -> str:
+    """``actualizado /abs/.agents/x`` → ``.agents/x``."""
+    path = Path(line.partition(" ")[2])
+    return path.relative_to(root).as_posix() if path.is_relative_to(root) else str(path)
+
+
 def run(client: str, event: str, data: dict[str, Any]) -> tuple[dict[str, Any], str]:
-    """The hook's answer and the newer-release notice ("" when there is none)."""
+    """The hook's answer and the notice for the person ("" when there is none)."""
     if client == "claude":
-        return {}, update_notice(plugin_version())
+        lines = (update_notice(plugin_version()), project_sync(data))
+        return {}, "\n".join(line for line in lines if line)
     root = project_root(client, data)
     params = server_params(client, root) if root else None
     args = arguments(client, data.get("hookEventName") or event, data)

@@ -309,6 +309,26 @@ def test_an_unreachable_repo_leaves_the_welcome_untouched(tmp_path: Path, vault:
     assert json.loads(raw)["additionalContext"].startswith("episteme · welcome\n")
 
 
+def test_claude_session_start_syncs_an_old_copy_and_says_so(tmp_path: Path) -> None:
+    project = tmp_path / "repo"
+    copy = project / ".agents" / "hooks" / "episteme-hook.py"
+    copy.parent.mkdir(parents=True)
+    copy.write_text("# old copy\n", encoding="utf-8")
+
+    out = _run("claude", "SessionStart", {"cwd": str(project)}, None)
+
+    assert copy.read_bytes() == SCRIPT.read_bytes()
+    assert "episteme puso al día" in out["systemMessage"]
+    assert ".agents/hooks/episteme-hook.py" in out["systemMessage"]
+
+
+def test_claude_session_start_with_nothing_to_sync_stays_silent(tmp_path: Path) -> None:
+    project = tmp_path / "repo"
+    project.mkdir()
+
+    assert _run("claude", "SessionStart", {"cwd": str(project)}, None) == {}
+
+
 def test_plugin_registers_the_notice_hook_on_startup() -> None:
     hooks = json.loads((ROOT / "plugin" / "hooks" / "hooks.json").read_text(encoding="utf-8"))
 

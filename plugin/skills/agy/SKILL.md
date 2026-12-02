@@ -40,22 +40,8 @@ Trabaja desde la raíz del proyecto (`<ws>`). Con «Activar», agy tiene hooks d
 
    `eager` hace que agy muestre esos tools al modelo desde el principio; no evita el truncado de las respuestas largas.
 4. **Hook del proyecto.**
-   - Copia `${CLAUDE_SKILL_DIR}/../../hooks/episteme-hook.py` a `<ws>/.agents/hooks/episteme-hook.py`. Para actualizarlo, vuelve a correr «Activar»: la copia sale de la versión instalada del plugin.
-   - Escribe `<ws>/.agents/hooks.json`. Si existe, léelo y fusiona: conserva los demás hooks y reemplaza solo `episteme`. La ruta es relativa porque agy corre el hook en `.agents/`.
-
-     ```json
-     {
-       "episteme": {
-         "SessionStart": [
-           { "type": "command", "command": "uv run --quiet --script hooks/episteme-hook.py --client agy --event SessionStart", "timeout": 30 }
-         ],
-         "PreInvocation": [
-           { "type": "command", "command": "uv run --quiet --script hooks/episteme-hook.py --client agy --event PreInvocation", "timeout": 30 }
-         ]
-       }
-     }
-     ```
-
+   - Copia `${CLAUDE_SKILL_DIR}/../../hooks/episteme-hook.py` a `<ws>/.agents/hooks/episteme-hook.py`. Al abrir Claude Code en el proyecto, el plugin pone al día la copia, `hooks.json` y los `eager` de `mcp_config.json` (`hooks/episteme-sync.py`); también sirve volver a correr «Activar».
+   - Escribe `<ws>/.agents/hooks.json` con la clave `episteme` de `${CLAUDE_SKILL_DIR}/hooks.json`, tal cual. Si existe, léelo y fusiona: conserva los demás hooks y reemplaza solo `episteme`. Las rutas son relativas porque agy corre el hook en `.agents/`.
    - El script lee `.agents/mcp_config.json`, lanza el servidor, llama a `context` y devuelve `injectSteps`. Ante cualquier fallo devuelve `{}` y no frena a agy.
    - Lee `~/.gemini/config/hooks.json`. Si trae un hook `episteme`, duplicaría la bienvenida y el contexto por mensaje. Propón quitar esa entrada (con un respaldo antes del archivo) y hazlo solo con la aprobación de la persona.
 5. **Entrada global.** Lee `~/.gemini/config/mcp_config.json`. Si trae un servidor `episteme` (p. ej. `~/.local/bin/episteme` sin `--project`), agy usa ese e ignora el del proyecto sin avisar (comprobado con agy 1.5.16), y sin `--project` escribe en otro proyecto. La activación no queda hecha mientras siga ahí. Propón quitarlo (`agy mcp remove episteme`, con un respaldo antes del archivo) y hazlo solo con la aprobación de la persona. Si no lo aprueba, sigue con el paso 6, salta la comprobación del paso 7 y di en el informe que la activación quedó incompleta y por qué.
