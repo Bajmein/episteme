@@ -269,8 +269,9 @@ def test_copilot_task_context_carries_no_notice(tmp_path: Path, vault: Path, tag
 def _fake_agy(tmp_path: Path, *flags: str) -> list[str]:
     """A parent process named agy, with agy's flags, that runs the hook as its child."""
     agy = tmp_path / "bin" / "agy"
-    agy.parent.mkdir()
-    agy.symlink_to(sys.executable)
+    if not agy.exists():  # a test may start several hooks under it
+        agy.parent.mkdir()
+        agy.symlink_to(sys.executable)
     code = (
         "import ast, subprocess, sys;"
         "sys.exit(subprocess.run(ast.literal_eval(sys.argv[-1])).returncode)"
@@ -498,3 +499,204 @@ def test_plugin_runs_the_waiter_for_stop_with_asyncrewake() -> None:
     [hook] = [h for group in hooks["hooks"]["Stop"] for h in group["hooks"]]
     assert hook["asyncRewake"] is True and hook["timeout"] == 14400
     assert hook["command"].endswith('episteme-hook.py" --client claude --event Stop --wait')
+
+
+# -- agy's messages: PreInvocation and the Stop that waits --------------------------------
+
+AGY = Identity("agy", "", "c1", "fabrik")
+LINUX_ONLY = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
+REMINDER = (
+    "episteme · messages: an urgent message for {} is still open. "
+    'Call messages(action="inbox"), answer it and mark it done.'
+)
+
+
+def _agy_messages(tmp_path: Path, vault: Path, wait: int = 3) -> Path:
+    """An agy project on a vault with ``[messages]`` on and ``agy_wait_seconds = wait``."""
+    with (vault / "episteme.toml").open("a", encoding="utf-8", newline="") as config:
+        config.write(f"\n[messages]\nenabled = true\nagy_wait_seconds = {wait}\n")
+    return _project(tmp_path, vault, "agy")
+
+
+def _stop(project: Path, **fields: object) -> dict:
+    """The stdin of agy 1.5.22's Stop, as seen live."""
+    return {
+        "artifactDirectoryPath": str(project / "artifacts"),
+        "continuationActive": False,
+        "conversationId": "c1",
+        "cwd": str(project),
+        "error": "",
+        "executionNum": 0,
+        "fullyIdle": True,
+        "hookEventName": "Stop",
+        "lastUserInput": "hola",
+        "modelName": "test",
+        "rootConversationId": "c1",
+        "terminationReason": "NO_TOOL_CALL",
+        "transcriptPath": str(project / "transcript.jsonl"),
+        "workspacePaths": [str(project)],
+        **fields,
+    }
+
+
+def _pre_invocation(project: Path, **fields: object) -> dict:
+    return _agy(project, **{"hookEventName": "PreInvocation", "invocationNum": 1, **fields})
+
+
+def _agy_hook(tmp_path: Path, event: str, payload: dict, *flags: str) -> subprocess.Popen[str]:
+    """The hook under a fake ``agy`` parent (interactive unless ``flags`` say ``-p``)."""
+    command = [sys.executable, "-I", str(SCRIPT), "--client", "agy", "--event", event]
+    proc = subprocess.Popen(  # nosec B603: fixed interpreter and script
+        [*_fake_agy(tmp_path, *flags), repr(command)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env={**os.environ, "EPISTEME_TODAY": TODAY},
+    )
+    assert proc.stdin is not None
+    proc.stdin.write(json.dumps(payload))
+    proc.stdin.close()
+    return proc
+
+
+def _answer(proc: subprocess.Popen[str]) -> dict:
+    stdout, stderr = proc.communicate(timeout=WAIT_SECONDS)
+    assert proc.returncode == 0 and not stderr, stderr
+    return json.loads(stdout)
+
+
+def _notice(address: str, sender: str, urgent: bool) -> str:
+    head = f"episteme · messages: 1 new{' (1 urgent)' if urgent else ''} for {address} from "
+    tail = " Urgent: pause at the next safe point and answer." if urgent else ""
+    return f'{head}{sender}. Call messages(action="inbox").{tail}'
+
+
+def test_agy_pre_invocation_delivers_a_pending_message_with_a_visible_line(
+    tmp_path: Path, vault: Path, store: Store
+) -> None:
+    project = _agy_messages(tmp_path, vault)
+    sender, address = store.touch(SENDER), store.touch(AGY)
+    store.send(SENDER, "look at the failing test", Route(to=address, urgent=True))
+
+    out = _run("agy", "PreInvocation", _pre_invocation(project), project)
+
+    assert out == {
+        "injectSteps": [
+            {"systemMessage": {"systemMessage": _notice(address, sender, urgent=True)}},
+            {"errorMessage": {"userMessage": f"› Message from {sender} (urgent)"}},
+        ]
+    }
+    assert _states(vault) == ["notified"]
+
+
+def test_agy_first_invocation_resets_the_budget_without_a_message(
+    tmp_path: Path, vault: Path, store: Store
+) -> None:
+    project = _agy_messages(tmp_path, vault)
+    store.touch(AGY)
+    store.count_agent_turn(AGY)
+    fields = {"invocationNum": 0, "lastUserInput": "sigue"}
+
+    out = _run("agy", "PreInvocation", _pre_invocation(project, **fields), project)
+
+    assert out == {}
+    with closing(sqlite3.connect(_database(vault))) as conn:
+        assert conn.execute("select agent_turns from budget").fetchone() == (0,)
+
+
+@LINUX_ONLY
+def test_agy_stop_continues_when_a_message_arrives_while_it_waits(
+    tmp_path: Path, vault: Path, store: Store
+) -> None:
+    project = _agy_messages(tmp_path, vault)
+    sender, address = store.touch(SENDER), store.touch(AGY)
+    hook = _agy_hook(tmp_path, "Stop", _stop(project))
+    time.sleep(1)
+
+    store.send(SENDER, "ping", Route(to=address))
+
+    assert _answer(hook) == {"decision": "continue", "reason": _notice(address, sender, False)}
+    assert _states(vault) == ["notified"]
+
+
+@LINUX_ONLY
+@pytest.mark.parametrize(
+    ("wait", "fields", "flags"),
+    [(20, {"terminationReason": "USER_CANCELED"}, ()), (20, {}, ("-p", "hola")), (0, {}, ())],
+)
+def test_agy_stop_does_not_wait_after_a_cancel_with_p_or_with_wait_0(
+    tmp_path: Path, vault: Path, store: Store, wait: int, fields: dict, flags: tuple[str, ...]
+) -> None:
+    project = _agy_messages(tmp_path, vault, wait)
+    address = store.touch(AGY)
+    started = time.monotonic()
+
+    out = _answer(_agy_hook(tmp_path, "Stop", _stop(project, **fields), *flags))
+
+    assert out == {} and time.monotonic() - started < 10  # far from the 20 s window
+    store.send(SENDER, "too late", Route(to=address))
+    assert _states(vault) == ["pending"]
+
+
+@LINUX_ONLY
+@pytest.mark.parametrize(
+    ("fields", "flags"), [({"terminationReason": "USER_CANCELED"}, ()), ({}, ("-p", "hola"))]
+)
+def test_agy_stop_leaves_a_pending_message_after_a_cancel_or_with_p(
+    tmp_path: Path, vault: Path, store: Store, fields: dict, flags: tuple[str, ...]
+) -> None:
+    project = _agy_messages(tmp_path, vault)
+    address = store.touch(AGY)
+    store.send(SENDER, "ping", Route(to=address))
+
+    out = _answer(_agy_hook(tmp_path, "Stop", _stop(project, **fields), *flags))
+
+    assert out == {} and _states(vault) == ["pending"]
+
+
+@LINUX_ONLY
+def test_agy_stop_takes_a_pending_message_at_once_with_wait_0(
+    tmp_path: Path, vault: Path, store: Store
+) -> None:
+    project = _agy_messages(tmp_path, vault, wait=0)
+    sender, address = store.touch(SENDER), store.touch(AGY)
+    store.send(SENDER, "ping", Route(to=address))
+
+    out = _answer(_agy_hook(tmp_path, "Stop", _stop(project)))
+
+    assert out == {"decision": "continue", "reason": _notice(address, sender, False)}
+
+
+@LINUX_ONLY
+def test_agy_stop_reminds_an_open_urgent_message_at_most_twice(
+    tmp_path: Path, vault: Path, store: Store
+) -> None:
+    project = _agy_messages(tmp_path, vault)
+    store.touch(SENDER)
+    address = store.touch(AGY)
+    store.send(SENDER, "urgent", Route(to=address, urgent=True))
+    _run("agy", "PreInvocation", _pre_invocation(project), project)  # notified, never done
+
+    answers = [_answer(_agy_hook(tmp_path, "Stop", _stop(project))) for _ in range(3)]
+
+    reminder = {"decision": "continue", "reason": REMINDER.format(address)}
+    assert answers == [reminder, reminder, {}]
+
+
+@LINUX_ONLY
+def test_agy_stop_still_waits_when_the_server_owes_no_more_reminders(
+    tmp_path: Path, vault: Path, store: Store
+) -> None:
+    project = _agy_messages(tmp_path, vault)
+    sender, address = store.touch(SENDER), store.touch(AGY)
+    store.send(SENDER, "urgent", Route(to=address, urgent=True))
+    _run("agy", "PreInvocation", _pre_invocation(project), project)  # notified, never done
+    for _ in range(6):  # past the server's 5 agent turns: no reminder, though one is owed
+        store.count_agent_turn(AGY)
+    hook = _agy_hook(tmp_path, "Stop", _stop(project))
+    time.sleep(1)
+
+    store.send(SENDER, "ping", Route(to=address))
+
+    assert _answer(hook) == {"decision": "continue", "reason": _notice(address, sender, False)}

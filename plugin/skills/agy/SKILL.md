@@ -10,7 +10,7 @@ Tarea: $ARGUMENTS
 
 Sin tarea, ve a «Activar». Con tarea, ve a «Delegar»; si falta `<ws>/.agents/mcp_config.json` con `episteme`, dilo y ofrece «Activar» antes: no lo actives sin que la persona lo pida.
 
-Trabaja desde la raíz del proyecto (`<ws>`). Con «Activar», agy tiene hooks de bienvenida (`SessionStart`) y de contexto por mensaje (`PreInvocation`), más la regla del plugin (`rules/AGENTS.md`, siempre activa). No hay los modos `surface` y `constraints` de `context`, extractor ni copia de planes.
+Trabaja desde la raíz del proyecto (`<ws>`). Con «Activar», agy tiene hooks de bienvenida (`SessionStart`), de contexto por mensaje (`PreInvocation`) y de mensajes entre agentes (`PreInvocation` y `Stop`, solo con `[messages] enabled = true` en el vault), más la regla del plugin (`rules/AGENTS.md`, siempre activa). No hay los modos `surface` y `constraints` de `context`, extractor ni copia de planes.
 
 ## Activar
 
@@ -31,18 +31,20 @@ Trabaja desde la raíz del proyecto (`<ws>`). Con «Activar», agy tiene hooks d
            "search": { "eager": true },
            "read": { "eager": true },
            "remember": { "eager": true },
-           "revise": { "eager": true }
+           "revise": { "eager": true },
+           "messages": { "eager": true }
          }
        }
      }
    }
    ```
 
-   `eager` hace que agy muestre esos tools al modelo desde el principio; no evita el truncado de las respuestas largas.
+   `eager` hace que agy muestre esos tools al modelo desde el principio; no evita el truncado de las respuestas largas. `messages` solo existe con `[messages] enabled = true`.
 4. **Hook del proyecto.**
    - Copia `${CLAUDE_SKILL_DIR}/../../hooks/episteme-hook.py` a `<ws>/.agents/hooks/episteme-hook.py`. Al abrir Claude Code en el proyecto, el plugin pone al día la copia, `hooks.json` y los `eager` de `mcp_config.json` (`hooks/episteme-sync.py`); también sirve volver a correr «Activar».
    - Escribe `<ws>/.agents/hooks.json` con la clave `episteme` de `${CLAUDE_SKILL_DIR}/hooks.json`, tal cual. Si existe, léelo y fusiona: conserva los demás hooks y reemplaza solo `episteme`. Las rutas son relativas porque agy corre el hook en `.agents/`.
    - El script lee `.agents/mcp_config.json`, lanza el servidor, llama a `context` y devuelve `injectSteps`. Ante cualquier fallo devuelve `{}` y no frena a agy.
+   - Con `[messages]` activo, cada `PreInvocation` mira `.index/messages.db` (solo lectura) y arranca el servidor solo si hay un mensaje nuevo: el aviso entra con `injectSteps` y la persona ve una línea. El `Stop` responde `{"decision": "continue", "reason": <aviso>}` si hay un mensaje nuevo o un urgente sin `done` (como mucho 2 recordatorios por urgente), y espera hasta `agy_wait_seconds` (defecto 0: no espera) a que llegue uno; nunca tras cancelar ni con `-p`. Con espera > 0, agy retiene los prompts de la persona hasta que termina.
    - Lee `~/.gemini/config/hooks.json`. Si trae un hook `episteme`, duplicaría la bienvenida y el contexto por mensaje. Propón quitar esa entrada (con un respaldo antes del archivo) y hazlo solo con la aprobación de la persona.
 5. **Entrada global.** Lee `~/.gemini/config/mcp_config.json`. Si trae un servidor `episteme` (p. ej. `~/.local/bin/episteme` sin `--project`), agy usa ese e ignora el del proyecto sin avisar (comprobado con agy 1.5.16), y sin `--project` escribe en otro proyecto. La activación no queda hecha mientras siga ahí. Propón quitarlo (`agy mcp remove episteme`, con un respaldo antes del archivo) y hazlo solo con la aprobación de la persona. Si no lo aprueba, sigue con el paso 6, salta la comprobación del paso 7 y di en el informe que la activación quedó incompleta y por qué.
 6. **Git.** Pregunta si añadir `.agents/` a `.git/info/exclude` (la config es de la máquina, como `.mcp.json` en `setup`). Solo con un sí.
@@ -53,7 +55,7 @@ Trabaja desde la raíz del proyecto (`<ws>`). Con «Activar», agy tiene hooks d
      --output-format json --mode plan --settings '{"permissions":{"allow":["mcp(episteme/*)"]}}'
    ```
 
-   Vale si la lista trae `context`, `search`, `read`, `remember` y `revise` (solo el servidor del proyecto los tiene como `eager`), `response` trae un número y el `stderr` no avisa de ningún permiso negado. Si `context` falla con `no project given`, respondió el global: vuelve al paso 5. Si no, muestra la salida y el `stderr`.
+   Vale si la lista trae `context`, `search`, `read`, `remember` y `revise`, más `messages` con `[messages]` activo (solo el servidor del proyecto los tiene como `eager`), `response` trae un número y el `stderr` no avisa de ningún permiso negado. Si `context` falla con `no project given`, respondió el global: vuelve al paso 5. Si no, muestra la salida y el `stderr`.
 
    Para los hooks, pide a la persona abrir `agy` en el proyecto: `/hooks` muestra `episteme` (de `.agents/hooks.json`) y la bienvenida llega una sola vez.
 8. **Informe.** Di qué escribiste y dónde, qué propuestas quedaron sin aprobar, y muestra las reglas que la persona puede poner en el `settings.json` global de agy para no pasar `--settings` (los permisos de proyecto no se aplican en agy). No lo toques:

@@ -139,7 +139,7 @@ def test_messages_default_to_disabled(vault: Path) -> None:
     assert cfg.messages == Messages()
     assert not cfg.messages.enabled
     assert cfg.messages.expire_hours == 24
-    assert cfg.messages.agy_wait_seconds == 600
+    assert cfg.messages.agy_wait_seconds == 0
 
 
 def test_messages_load_when_valid(vault: Path) -> None:

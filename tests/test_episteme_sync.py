@@ -19,7 +19,7 @@ AGY_HOOKS = json.loads((PLUGIN / "skills" / "agy" / "hooks.json").read_text("utf
 COPILOT_HOOKS = (PLUGIN / "skills" / "copilot" / "episteme.json").read_text("utf-8")
 VERSION = json.loads((PLUGIN / ".claude-plugin" / "plugin.json").read_text("utf-8"))["version"]
 SERVER = {"command": "/opt/bin/episteme", "args": ["--project", "demo"]}
-EAGER = ("context", "search", "read", "remember", "revise")
+EAGER = ("context", "search", "read", "remember", "revise", "messages")
 
 
 def _git(cwd: Path, *args: str) -> None:
