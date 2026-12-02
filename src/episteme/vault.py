@@ -21,6 +21,7 @@ from episteme.errors import (
     StartupError,
     invalid,
 )
+from episteme.markdown import tokens
 from episteme.perms import FILE_MODE, make_private_dir
 
 READ_ONLY = "read-only"
@@ -48,7 +49,7 @@ SESSION_KEYS = (
     "nudge_every",
 )
 PLAN_KEYS = ("archive_days",)
-RECALL_KEYS = ("groups",)
+RECALL_KEYS = ("groups", "ignore")
 
 
 @dataclass
@@ -95,6 +96,7 @@ class Plans:
 @dataclass(frozen=True)
 class Recall:
     groups: tuple[tuple[str, ...], ...] = ()
+    ignore: frozenset[str] = frozenset()
 
 
 @dataclass
@@ -189,6 +191,19 @@ def _recall_group(group: object) -> tuple[str, ...]:
     return _group_names(group)
 
 
+def _recall_ignore(value: object) -> frozenset[str]:
+    """``[recall] ignore`` as normalised words (``markdown.tokens``), or raise StartupError."""
+    if not isinstance(value, list):
+        raise StartupError("[recall] ignore must be a list of words.")
+    words: set[str] = set()
+    for item in value:
+        found = tokens(item) if isinstance(item, str) else []
+        if len(found) != 1:
+            raise StartupError(f'[recall] ignore: each entry must be one word ("{item}").')
+        words.add(found[0])
+    return frozenset(words)
+
+
 def _group_names(group: list) -> tuple[str, ...]:
     """The project names of a group: non-empty texts, without ``_shared``."""
     if not all(map(_is_name, group)):
@@ -203,7 +218,10 @@ def _load_recall(data: dict) -> Recall:
     groups = table.get("groups", [])
     if not isinstance(groups, list):
         raise StartupError("[recall] groups must be a list of lists of projects.")
-    return Recall(groups=tuple(_recall_group(g) for g in groups))
+    return Recall(
+        groups=tuple(_recall_group(g) for g in groups),
+        ignore=_recall_ignore(table.get("ignore", [])),
+    )
 
 
 def _backup_dir(raw: str) -> Path:

@@ -79,6 +79,13 @@ def test_bad_plans_config_stops_startup(vault: Path, extra: str, needle: str) ->
 def test_recall_groups_default_to_none(vault: Path) -> None:
     assert load_config(vault).recall == Recall()
     assert Recall().groups == ()
+    assert Recall().ignore == frozenset()
+
+
+def test_recall_ignore_loads_normalised_words(vault: Path) -> None:
+    _append_config(vault, '[recall]\nignore = ["Revisa", "año"]')
+
+    assert load_config(vault).recall.ignore == frozenset({"revisa", "ano"})
 
 
 def test_recall_groups_load_when_valid(vault: Path) -> None:
@@ -99,6 +106,10 @@ def test_recall_groups_load_when_valid(vault: Path) -> None:
         ('[recall]\ngroups = [["empresa", 3]]', "non-empty text"),
         ('[recall]\ngroups = [["empresa", "_shared"]]', '"_shared" is always included'),
         ('[recall]\nmax = 3', 'unknown key "max"'),
+        ('[recall]\nignore = "user"', "ignore must be a list of words"),
+        ('[recall]\nignore = ["wp-connector"]', "one word"),
+        ('[recall]\nignore = [""]', "one word"),
+        ('[recall]\nignore = [3]', "one word"),
     ],
 )
 def test_bad_recall_config_stops_startup(vault: Path, extra: str, needle: str) -> None:

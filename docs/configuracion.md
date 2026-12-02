@@ -57,6 +57,7 @@ archive_days = 7              # días sin guardar antes de archivar la copia de 
 
 [recall]                      # opcional; sin groups, el recall busca en el proyecto y en _shared
 groups = [["empresa", "filial-norte", "filial-sur"]]   # proyectos hermanos: cada uno ve las memorias de los otros
+ignore = ["revisa", "encargo"]   # palabras que el recall no usa (una palabra por entrada)
 
 [maintenance]            # opcional; estos son los valores por defecto
 every_days = 1           # periodo mínimo entre ejecuciones de cada tarea
@@ -68,8 +69,9 @@ dir = '/ruta/absoluta/fuera/del/vault'   # entre comillas simples, también en W
 keep = 14                # copias que se conservan
 ```
 
-- `[maintenance]`, `[backup]`, `[session]`, `[plans]` y `[recall]` rechazan claves desconocidas. `every_days`, `keep` y `archive_days` son enteros >= 1 y `nudge_every`, un entero >= 0; `notify`, `archive_expired`, `extract` y `compact_state`, booleanos (`block_manual_compact` ya no existe desde 0.19: bórrala si sigue ahí); `[backup]` exige un `dir` absoluto fuera del vault. `[recall] groups` es una lista de grupos de 2 proyectos o más (textos no vacíos, sin `_shared`, que siempre entra); si un proyecto está en varios grupos, ve la unión.
+- `[maintenance]`, `[backup]`, `[session]`, `[plans]` y `[recall]` rechazan claves desconocidas. `every_days`, `keep` y `archive_days` son enteros >= 1 y `nudge_every`, un entero >= 0; `notify`, `archive_expired`, `extract` y `compact_state`, booleanos (`block_manual_compact` ya no existe desde 0.19: bórrala si sigue ahí); `[backup]` exige un `dir` absoluto fuera del vault. `[recall] groups` es una lista de grupos de 2 proyectos o más (textos no vacíos, sin `_shared`, que siempre entra); si un proyecto está en varios grupos, ve la unión. `[recall] ignore` es una lista de palabras sueltas (las tildes y mayúsculas no importan; «wp-connector» son dos palabras y no vale).
 - Con `[recall] groups`, el recall por mensaje busca en el proyecto, en los otros proyectos de su grupo y en `_shared`, y mide en todo ese alcance qué palabras son poco frecuentes. De los otros proyectos entran como mucho 2 de las 5 memorias, con el proyecto en su línea (`- [decision p4 · filial-norte] …`). La bienvenida, `task` y `surface` no usan los grupos.
+- Con `[recall] ignore`, el recall por mensaje no usa esas palabras, ni del mensaje ni de la respuesta anterior del agente. La lista la propone `uv run scripts/measure_prompt_recall.py --vault … --suggest` (ver [Desarrollo](desarrollo.md#medir-qué-trae-el-recall-por-mensaje)). Vale desde la sesión siguiente, porque `episteme.toml` se lee al arrancar.
 - `mode` es `read-only`, `read-write`, `memory`, `docs`, `session` o `plan`. Un valor distinto o una zona repetida impiden arrancar.
 - Una zona `docs` es una suite de documentación de terceros: solo la cambia `docs(action="write")` (lo usa la skill `/episteme-docs:docs`, del plugin `episteme-docs`); el tool `docs` existe solo si hay al menos una zona `docs`, y cambiar las zonas pide reiniciar el servidor; `revise` responde `read_only_zone`, `review` la trata como de solo lectura y el backup no la incluye, porque las páginas se pueden volver a bajar. Ver [Suites de documentación](documentacion.md).
 - Una zona `session` guarda el estado de la sesión: solo la cambia el tool `session`; `revise` y `remember` responden `read_only_zone` y `review` la trata como de solo lectura. Si `episteme.toml` no declara ninguna, se añade `sesiones` con ese modo (declarar `sesiones` con otro modo impide arrancar). A diferencia de `docs`, entra en el backup. Ver [Estado de la sesión](sesion.md).

@@ -1,7 +1,7 @@
 """Measure what the per-message recall delivers, whether it is read and which word brought it.
 
     uv run scripts/measure_prompt_recall.py --vault <vault> [--transcripts <dir>]... \
-        [--days 30] [--top 30] [--show] [--examples 15]
+        [--days 30] [--top 30] [--show] [--examples 15] [--suggest]
 
 Read-only: walks the Claude Code transcripts (``<config dir>/projects/**/*.jsonl``, without
 the ``subagents/`` ones) and reads the delivered notes with ``parse``; it never opens or
@@ -11,7 +11,8 @@ creates the index, never reads ``activity.db`` and writes nothing. Each recall b
 memory's title, tags and keywords, and whether a ``read`` of the memory came in the same
 turn, later in the session or never. ``--transcripts`` repeats to measure several config
 directories; the default is ``$CLAUDE_CONFIG_DIR/projects`` or ``~/.claude/projects``.
-Without ``--show`` no message text is printed.
+Without ``--show`` no message text is printed. ``--suggest`` adds the words of your messages
+that brought memories ``SUGGEST_MIN`` times or more and were never read, as ``[recall] ignore``.
 """
 
 from __future__ import annotations
@@ -36,6 +37,8 @@ DEFAULT_DAYS = 30
 DEFAULT_TOP = 30
 DEFAULT_EXAMPLES = 15
 SNIPPET = 80
+SUGGEST_MIN = 5  # deliveries a word needs, all unread, to be suggested
+REPLY_SUFFIX = " (respuesta)"
 RECALL_HEADER = "episteme · memorias que pueden venir al caso"
 QUEUED = "queued_command"  # attachment of a message typed while the agent was working
 MAX_HOPS = 50  # attachments walked up from a recall to its message
@@ -207,7 +210,7 @@ def _terms(strong: set[str] | None, prompt: str, reply: str) -> tuple[str, ...]:
     hits = [t for t in prompting._recall_terms(prompt) if t in strong]
     if hits:
         return tuple(hits)
-    hits = [f"{t} (respuesta)" for t in prompting._reply_terms(reply) if t in strong]
+    hits = [f"{t}{REPLY_SUFFIX}" for t in prompting._reply_terms(reply) if t in strong]
     return tuple(hits) or (NO_TERM,)
 
 
@@ -369,6 +372,38 @@ def _render_examples(ds: list[Delivery], examples: int) -> list[str]:
     return out if len(out) > 3 else [*out, "- (ninguna)"]
 
 
+def _word_counts(ds: list[Delivery]) -> dict[str, list[int]]:
+    """Per word of the person's messages (or of the reply before): [deliveries, read]."""
+    counts: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    for d in ds:
+        if d.origin != PERSON:
+            continue
+        words = {t.removesuffix(REPLY_SUFFIX) for t in d.terms if not t.startswith("(")}
+        for w in words:
+            counts[w][0] += 1
+            counts[w][1] += _is_read(d)
+    return counts
+
+
+def _render_suggest(ds: list[Delivery], ignored: frozenset[str]) -> list[str]:
+    counts = _word_counts(ds)
+    never_read = [(w, n) for w, (n, read) in counts.items() if n >= SUGGEST_MIN and not read]
+    words = sorted((x for x in never_read if x[0] not in ignored), key=lambda x: (-x[1], x[0]))
+    out = [
+        "",
+        "## Palabras para `[recall] ignore`",
+        "",
+        f"Palabras de tus mensajes con {SUGGEST_MIN} entregas o más y ninguna leída. Añádelas "
+        "a las que ya tengas en episteme.toml; valen desde la sesión siguiente.",
+        "",
+    ]
+    if not words:
+        return [*out, "- (ninguna)"]
+    out += [f"- {w} ({n})" for w, n in words]
+    toml = json.dumps([w for w, _ in words], ensure_ascii=False)
+    return [*out, "", "```toml", "[recall]", f"ignore = {toml}", "```"]
+
+
 def render(ds: list[Delivery], top: int, examples: int, show: bool) -> str:
     out = _render_summary(ds)
     out += _render_split("Por origen del mensaje", ds, lambda d: d.origin)
@@ -391,9 +426,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--top", type=int, default=DEFAULT_TOP)
     ap.add_argument("--examples", type=int, default=DEFAULT_EXAMPLES)
     ap.add_argument("--show", action="store_true", help="print unread examples with message text")
+    ap.add_argument(
+        "--suggest", action="store_true", help="print the words to add to [recall] ignore"
+    )
     args = ap.parse_args(argv)
     deliveries = collect(args.vault, args.transcripts or [default_transcripts()], args.days)
     report = render(deliveries, args.top, args.examples, args.show)
+    if args.suggest:
+        ignored = Vault(args.vault).config.recall.ignore
+        report += "\n".join(_render_suggest(deliveries, ignored)) + "\n"
     sys.stdout.buffer.write(report.encode("utf-8"))
     sys.stdout.flush()
     return 0

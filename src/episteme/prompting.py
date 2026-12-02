@@ -421,10 +421,12 @@ def recall(
 
 
 def _recall_rows(engine: Engine, terms: list[str], project: str, seen: set[str]) -> list[Any]:
-    """The memories to recall for ``terms``, rare in the scope of the project's group."""
+    """The memories to recall for ``terms`` minus ``[recall] ignore``, rare in the group's scope."""
+    cfg = engine.vault.config.recall
+    terms = [t for t in terms if t not in cfg.ignore]
     if not terms:
         return []
-    scope = _recall_scope(engine.vault.config.recall.groups, project)
+    scope = _recall_scope(cfg.groups, project)
     counted = _rare_terms(engine, terms, scope)
     if not counted:
         return []
