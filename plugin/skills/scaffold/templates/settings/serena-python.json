@@ -20,7 +20,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/python-serena.py\" remind"
+            "command": "uv run --no-project python -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/python-serena.py\" remind"
           }
         ]
       },
@@ -38,7 +38,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/python-serena.py\" pre"
+            "command": "uv run --no-project python -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/python-serena.py\" pre"
           }
         ]
       }
@@ -49,7 +49,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/python-serena.py\" post",
+            "command": "uv run --no-project python -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/python-serena.py\" post",
             "timeout": 90
           }
         ]

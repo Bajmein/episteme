@@ -21,7 +21,7 @@ import sys
 from typing import Any
 
 AGENT = "episteme:extractor"
-PREFIX = "uv run --no-project --python 3.14 python -I "
+PREFIX = "uv run --no-project --python '>=3.14' python -I "
 SCRIPT = "skills/sesion/scripts/transcript_digest.py"
 ARGS = re.compile(
     r"'[^'\n]+\.jsonl'"

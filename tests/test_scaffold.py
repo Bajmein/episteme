@@ -299,5 +299,6 @@ def test_serena_python_settings_route_remind_through_the_hook() -> None:
 
     assert first["matcher"] == ""
     assert first["hooks"][0]["command"] == (
-        'python3 -I "$CLAUDE_PROJECT_DIR/.claude/hooks/python-serena.py" remind'
+        'uv run --no-project python -I '
+        '"$CLAUDE_PROJECT_DIR/.claude/hooks/python-serena.py" remind'
     )

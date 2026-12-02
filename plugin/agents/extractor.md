@@ -21,7 +21,7 @@ Recibes un encargo de una línea: `desde=<fecha ISO o inicio> estado=<ruta o nue
 2. **Resume el transcript** con este comando, en una sola línea. La ruta del script va tal cual y la del transcript, entre comillas simples:
 
    ```bash
-   uv run --no-project --python 3.14 python -I ${CLAUDE_PLUGIN_ROOT}/skills/sesion/scripts/transcript_digest.py '<transcript>' --since <desde> --max-chars 80000
+   uv run --no-project --python '>=3.14' python -I ${CLAUDE_PLUGIN_ROOT}/skills/sesion/scripts/transcript_digest.py '<transcript>' --since <desde> --max-chars 80000
    ```
 
    No corras ningún otro comando. Si sale `sin novedades`, responde eso y termina. Si sale con error, responde el error en una línea y termina. Si se niega el permiso, responde «permiso del script denegado: reinicia Claude Code tras actualizar el plugin, y quita las reglas `deny` o `ask` que cubran el comando» y termina.
