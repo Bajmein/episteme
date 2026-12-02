@@ -165,6 +165,32 @@ def test_recall_sibling_memory_named_when_grouped(
     assert outsider not in text
 
 
+def _ignore_zorbflux(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(engine.vault.config, "recall", Recall(ignore=frozenset({"zorbflux"})))
+
+
+def test_recall_skips_an_ignored_word(engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+    _ignore_zorbflux(engine, monkeypatch)
+    _remember(engine, "Zorbflux dicta el formato")
+
+    got = prompting.recall(engine, "sobre zorbflux", "fabrik", SessionState(), set())
+
+    assert got == ("", [])
+
+
+def test_recall_skips_an_ignored_word_of_the_reply(
+    engine: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _ignore_zorbflux(engine, monkeypatch)
+    _remember(engine, "Zorbflux dicta el formato")
+    st = SessionState()
+    st.reply_terms = ["zorbflux"]
+
+    got = prompting.recall(engine, "[Image #1]", "fabrik", st, set())
+
+    assert got == ("", [])
+
+
 def test_recall_sibling_memory_hidden_without_groups(engine: Engine) -> None:
     _remember_in(engine, "hermano", "Zorbflux dicta el formato")
 
@@ -298,6 +324,17 @@ async def test_integration_recall(vault: Path) -> None:
         assert [e["kind"] for e in r["entries"]] == ["recall"]
         again = await c.ok("context", mode="welcome", session="rec", prompt="sobre zorbflux")
         assert again["text"] == ""
+
+
+async def test_integration_recall_ignores_configured_word(vault: Path) -> None:
+    toml = vault / "episteme.toml"
+    extra = '\n[recall]\nignore = ["Zorbflux"]\n'
+    toml.write_text(toml.read_text(encoding="utf-8") + extra, encoding="utf-8", newline="")
+    async with mcp_client(vault, today="2026-10-22") as c:
+        await c.ok("context", mode="welcome", session="ign")
+        await c.ok("remember", type="decision", title="Zorbflux dicta el formato", body="Sin más.")
+        r = await c.ok("context", mode="welcome", session="ign", prompt="sobre zorbflux")
+        assert r["text"] == ""
 
 
 async def test_integration_stop_keeps_reply_for_next_recall(vault: Path) -> None:

@@ -280,3 +280,64 @@ def test_main_prints_examples_only_with_show(
     assert "| serena | 1 | 0 |" in plain
     assert "revisa la config" not in plain
     assert "revisa la config de serena por favor" in shown
+
+
+def _suggest(vault: Path, tmp_path: Path, *, read_once: bool = False, flag: bool = True) -> None:
+    """Run main on 5 messages that get «serena» recalled; the first one reads it if read_once."""
+    t = Transcript()
+    for n in range(5):
+        t.user("revisa la config de serena")
+        t.recall()
+        if read_once and n == 0:
+            t.read(note=MEMORY)
+        t.reply("Hecho.")
+    t.write(tmp_path / "projects/p/s1.jsonl")
+    args = ["--vault", str(vault), "--transcripts", str(tmp_path / "projects"), "--days", "0"]
+    if flag:
+        args.append("--suggest")
+    assert _script().main(args) == 0
+
+
+def test_suggest_lists_words_never_read(
+    vault: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _suggest(vault, tmp_path)
+
+    out = capsys.readouterr().out
+
+    assert "- serena (5)" in out
+    assert 'ignore = ["serena"]' in out
+
+
+def test_suggest_is_left_out_without_the_flag(
+    vault: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _suggest(vault, tmp_path, flag=False)
+
+    out = capsys.readouterr().out
+
+    assert "[recall] ignore" not in out
+
+
+def test_suggest_skips_words_read_once(
+    vault: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _suggest(vault, tmp_path, read_once=True)
+
+    out = capsys.readouterr().out
+
+    assert "- (ninguna)" in out
+    assert "ignore = [" not in out
+
+
+def test_suggest_skips_words_already_ignored(
+    vault: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    toml = vault / "episteme.toml"
+    extra = '\n[recall]\nignore = ["serena"]\n'
+    toml.write_text(toml.read_text(encoding="utf-8") + extra, encoding="utf-8", newline="")
+
+    _suggest(vault, tmp_path)
+
+    out = capsys.readouterr().out
+    assert "- (ninguna)" in out
