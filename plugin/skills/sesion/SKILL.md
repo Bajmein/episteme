@@ -8,7 +8,7 @@ argument-hint: "[guardar [nota] | retomar | plantilla [tipo]]"
 
 Argumentos: $ARGUMENTS (en agy, lo que se escribió después del comando)
 
-El estado de la sesión es una nota por línea de trabajo en `sesiones/<proyecto>/` del vault, que solo cambia el tool `session`. Sobrevive a `/compact` y `/clear`. Al compactar, el propio resumen escribe el estado al día y episteme lo guarda. El hook `SessionStart` lo devuelve al contexto. El agente `episteme:extractor` lo pone al día con el transcript en tres casos: tras `/clear`, tras una compactación cuyo resumen no trajo el estado y al retomar el estado de otra sesión. Una sesión nueva no lo carga: su bienvenida solo lo nombra.
+El estado de la sesión es una nota por línea de trabajo en `sesiones/<proyecto>/` del vault, que solo cambia el tool `session`. Sobrevive a `/compact` y `/clear`. Al compactar, el propio resumen escribe el estado al día y episteme lo guarda. El hook `SessionStart` lo devuelve al contexto. El agente `episteme:extractor` lo pone al día con el transcript en tres casos: tras `/clear`, tras una compactación sin `gate` previo (sin el bloque de estado pedido) y al retomar el estado de otra sesión. Una sesión nueva no lo carga: su bienvenida solo lo nombra.
 
 Solo se usan los tools de episteme. En Claude Code, si salen como diferidos, cárgalos con `ToolSearch select:mcp__episteme__session,mcp__episteme__search,mcp__episteme__remember`. Si no aparecen ni diferidos, dilo y detente: no guardes el estado en otro sitio.
 

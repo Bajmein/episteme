@@ -161,7 +161,8 @@ def _register_session(server: MCPServer, engine: Engine) -> None:
         the "Resumen de compactación" section), credentials redacted, creating a state if
         there is none; end (SessionEnd) keeps transcript for the
         next restore after /clear (only when reason is "clear" or empty). restore with source
-        "clear", or "compact" without a saved block, and a transcript adds "extract", the order
+        "clear", or "compact" when no gate asked for the block (SessionStart comes before
+        PostCompact) and no block was saved, and a transcript adds "extract", the order
         to launch the episteme:extractor agent, when [session] extract is on.
         """
         hookmode.check(hook_event)
@@ -213,7 +214,11 @@ def _gate(args: _Args, hook: _Hook) -> str:
             'the state with action="save".'
         )
     text = sessions.gate(args.engine, args.project, args.project_dir)
-    return hookmode.render_instructions(text) if text else ""
+    if not text:
+        return ""
+    # SessionStart(compact) comes before PostCompact: restore learns of the block from here.
+    sessions.mark_compact_asked(sessions.IDS.get("session"))
+    return hookmode.render_instructions(text)
 
 
 def _restore(args: _Args, hook: _Hook) -> str:

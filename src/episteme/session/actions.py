@@ -95,20 +95,37 @@ def restore(
 
     ``hook`` is the (source, transcript) a SessionStart hook passes. Returns {"found", "path",
     "task_title", "saved_at", "content", "source"}; source is "session", or None when there is
-    no state. After a compaction whose summary block capture saved, content is one line. After
-    another compact or a clear with ``[session] extract`` and a known transcript, it adds
-    "extract": the order to launch the extractor; so does an ``explicit`` restore of a state
-    saved by another session whose transcript it kept.
+    no state. After a compaction whose summary gate asked for the block (SessionStart comes
+    before PostCompact) or whose block capture saved, content is one line and there is no
+    extraction. After another compact or a clear with ``[session] extract`` and a known
+    transcript, it adds "extract": the order to launch the extractor; so does an ``explicit``
+    restore of a state saved by another session whose transcript it kept.
     """
     source, transcript = hook
     data = _state(engine, project, project_dir, explicit)
-    if source == "compact" and store.take_from_compact(data.get("path")):
-        return {**data, "content": from_compact_text(data["task_title"], data["path"])}
+    if source == "compact" and _block_asked(data.get("path")):
+        return {**data, "content": _compact_line(data)}
     data = _as_context(data, source)
     path = _resume_transcript(data) if explicit else take_transcript(source, transcript)
     if path is None or not engine.vault.config.session.extract:
         return data
     return {**data, "extract": extraction_order(project, path, data)}
+
+
+def _block_asked(path: str | None) -> bool:
+    """True once when gate asked this session's summary for the block, or capture saved it."""
+    asked = store.take_compact_asked(store.IDS.get("session"))
+    return store.take_from_compact(path) or asked
+
+
+def _compact_line(data: dict[str, Any]) -> str:
+    """The one line of a restore after a compaction whose summary carries the state."""
+    if data["found"]:
+        return from_compact_text(data["task_title"], data["path"])
+    return (
+        "El estado de la sesión se guarda en episteme desde el bloque del resumen de "
+        "compactación (su contenido es ese bloque)."
+    )
 
 
 def template(type: str | None) -> dict[str, Any]:
