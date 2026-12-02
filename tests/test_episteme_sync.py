@@ -226,6 +226,23 @@ def test_a_missing_hook_of_a_shared_group_is_added_alone(home: Path, project: Pa
     assert len(hooks) == 3
 
 
+def test_the_message_hooks_are_added_next_to_the_welcome_hooks_of_the_same_event(
+    home: Path, project: Path
+) -> None:
+    settings = json.loads(json.dumps(TEMPLATE))
+    for event in ("UserPromptSubmit", "Stop"):
+        settings["hooks"][event][0]["hooks"] = settings["hooks"][event][0]["hooks"][:1]
+    settings["hooks"].pop("PostToolBatch")
+    path = _write(project / ".claude" / "settings.json", settings)
+
+    _sync(home, "--project", str(project))
+
+    synced = _load(path)
+    for event in ("UserPromptSubmit", "Stop", "PostToolBatch"):
+        modes = [hook["input"]["mode"] for hook in _hooks(synced, event)]
+        assert modes.count("messages") == 1
+
+
 def test_a_changed_input_is_replaced_and_the_own_matcher_stays(
     home: Path, project: Path
 ) -> None:

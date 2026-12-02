@@ -162,14 +162,15 @@ def test_setup_hooks_drive_the_session_state_without_checkpoint() -> None:
     [gate] = _hook(settings, "PreCompact")
     [capture] = _hook(settings, "PostCompact")
     [end] = _hook(settings, "SessionEnd")
-    [prompt] = _hook(settings, "UserPromptSubmit")
+    prompt, prompt_messages = _hook(settings, "UserPromptSubmit")
     restore, plan_restore, welcome = _hook(settings, "SessionStart")
     assert gate["input"]["action"] == "gate" and "trigger" not in gate["input"]
     assert capture["input"]["summary"] == "${compact_summary}"
     assert capture["input"]["transcript"] == "${transcript_path}"
     assert prompt["input"]["project_dir"] == "${cwd}"
     assert prompt["input"]["transcript"] == "${transcript_path}"
-    [stop] = _hook(settings, "Stop")
+    stop, stop_messages = _hook(settings, "Stop")
+    assert prompt_messages["input"]["mode"] == stop_messages["input"]["mode"] == "messages"
     assert stop["tool"] == "context" and stop["input"]["mode"] == "welcome"
     assert stop["input"]["prompt"] == "${last_assistant_message}"
     assert end["input"]["transcript"] == "${transcript_path}"
@@ -179,6 +180,30 @@ def test_setup_hooks_drive_the_session_state_without_checkpoint() -> None:
     assert welcome["tool"] == "context"
     tools = {h["tool"] for event in settings["hooks"] for h in _hook(settings, event)}
     assert "checkpoint" not in tools
+
+
+def test_setup_registers_the_message_hooks_for_every_event_that_can_deliver() -> None:
+    settings = _json(SKILLS / "setup" / "settings.json")
+
+    for event in ("PostToolBatch", "UserPromptSubmit", "Stop"):
+        messages = [h for h in _hook(settings, event) if h["input"]["mode"] == "messages"]
+        [hook] = messages
+        assert hook["type"] == "mcp_tool" and hook["tool"] == "context"
+        assert hook["input"]["session"] == "${session_id}"
+        assert hook["input"]["agent_id"] == "${agent_id}"
+        assert hook["input"]["hook_event"] == "${hook_event_name}"
+    assert "matcher" not in settings["hooks"]["PostToolBatch"][0]
+    [prompt] = [h for h in _hook(settings, "UserPromptSubmit") if h["input"]["mode"] == "messages"]
+    assert prompt["input"]["prompt"] == "${prompt}"
+
+
+def test_stop_waiter_wakes_the_idle_model_with_a_four_hour_timeout() -> None:
+    hooks = _json(PLUGIN / "hooks" / "hooks.json")
+
+    [stop] = [h for group in hooks["hooks"]["Stop"] for h in group["hooks"]]
+    assert stop["asyncRewake"] is True and stop["timeout"] == 14400
+    assert stop["command"].startswith('uv run --quiet --script "${CLAUDE_PLUGIN_ROOT}/hooks/')
+    assert stop["command"].endswith("episteme-hook.py\" --client claude --event Stop --wait")
 
 
 EDIT_MATCHER = (

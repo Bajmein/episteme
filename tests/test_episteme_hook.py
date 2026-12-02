@@ -4,13 +4,18 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import time
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 from conftest import TODAY
+
+from episteme.messages import Identity, Route, Store
+from episteme.vault import Messages
 
 ROOT = Path(__file__).parents[1]
 SCRIPT = ROOT / "plugin" / "hooks" / "episteme-hook.py"
@@ -336,3 +341,160 @@ def test_plugin_registers_the_notice_hook_on_startup() -> None:
     (hook,) = entry["hooks"]
     assert hook["type"] == "command" and "asyncRewake" not in hook
     assert '"${CLAUDE_PLUGIN_ROOT}/hooks/episteme-hook.py" --client claude' in hook["command"]
+
+
+# -- Claude's Stop waiter (--wait) ------------------------------------------------------
+
+WAIT_SECONDS = 30
+POSIX_ONLY = pytest.mark.skipif(sys.platform == "win32", reason="waiter tests are POSIX only")
+
+
+@pytest.fixture
+def messages_project(tmp_path: Path, vault: Path) -> Path:
+    """A project that registers the vault, with ``[messages]`` on."""
+    with (vault / "episteme.toml").open("a", encoding="utf-8", newline="") as config:
+        config.write("\n[messages]\nenabled = true\n")
+    return _register(tmp_path, vault)
+
+
+def _register(tmp_path: Path, vault: Path) -> Path:
+    project = tmp_path / "repo"
+    project.mkdir()
+    server = {"command": sys.executable, "args": ["-m", "episteme", "--vault", str(vault)]}
+    registration = json.dumps({"mcpServers": {"episteme": server}})
+    (project / ".mcp.json").write_text(registration, encoding="utf-8")
+    return project
+
+
+def _waiter(tmp_path: Path, project: Path) -> subprocess.Popen[str]:
+    env = {**os.environ, "CLAUDE_CONFIG_DIR": str(tmp_path / ".claude-test")}
+    command = [sys.executable, "-I", str(SCRIPT), "--client", "claude", "--event", "Stop", "--wait"]
+    proc = subprocess.Popen(  # nosec B603: fixed interpreter and script
+        command,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
+    )
+    assert proc.stdin is not None
+    proc.stdin.write(json.dumps({"cwd": str(project), "session_id": "b1"}))
+    proc.stdin.close()
+    return proc
+
+
+@pytest.fixture
+def store(vault: Path):
+    """The vault's message store, with the same identities the waiter uses (account test)."""
+    messages = Store(vault, Messages(enabled=True))
+    yield messages
+    messages.close()
+
+
+SENDER = Identity("claude", "test", "a1", "fabrik")
+RECEIVER = Identity("claude", "test", "b1", "fabrik")
+
+
+def _database(vault: Path) -> Path:
+    return vault / ".index" / "messages.db"
+
+
+def _wait_for_lease(vault: Path) -> None:
+    deadline = time.monotonic() + WAIT_SECONDS
+    while time.monotonic() < deadline:
+        with closing(sqlite3.connect(_database(vault))) as conn:
+            if conn.execute("select count(*) from waiters").fetchone()[0]:
+                return
+        time.sleep(0.1)
+    raise AssertionError("the waiter never took its lease")
+
+
+def _states(vault: Path) -> list[str]:
+    with closing(sqlite3.connect(_database(vault))) as conn:
+        return [row[0] for row in conn.execute("select state from deliveries")]
+
+
+@POSIX_ONLY
+def test_waiter_wakes_on_a_new_message_with_the_notice_on_stderr(
+    tmp_path: Path, vault: Path, messages_project: Path, store: Store
+) -> None:
+    sender_address, address = store.touch(SENDER), store.touch(RECEIVER)
+    waiter = _waiter(tmp_path, messages_project)
+    _wait_for_lease(vault)
+
+    store.send(SENDER, "look at the failing test", Route(to=address, urgent=True))
+    _, stderr = waiter.communicate(timeout=WAIT_SECONDS)
+
+    assert waiter.returncode == 2
+    assert stderr.startswith(
+        f"episteme · messages: 1 new (1 urgent) for {address} from {sender_address}."
+    )
+    assert 'messages(action="inbox")' in stderr and "failing test" not in stderr
+    assert _states(vault) == ["notified"]
+
+
+@POSIX_ONLY
+def test_waiter_exits_2_at_once_when_a_delivery_was_already_pending(
+    tmp_path: Path, vault: Path, messages_project: Path, store: Store
+) -> None:
+    address = store.touch(RECEIVER)
+    store.send(SENDER, "ping", Route(to=address))
+
+    waiter = _waiter(tmp_path, messages_project)
+    _, stderr = waiter.communicate(timeout=WAIT_SECONDS)
+
+    assert waiter.returncode == 2 and " 1 new for " in stderr and "urgent" not in stderr
+
+
+@POSIX_ONLY
+def test_waiter_does_not_take_an_expired_delivery(
+    tmp_path: Path, vault: Path, messages_project: Path, store: Store
+) -> None:
+    address = store.touch(RECEIVER)
+    store.send(SENDER, "old news", Route(to=address))
+    with closing(sqlite3.connect(_database(vault))) as conn:
+        conn.execute("update messages set created = '2000-01-01T00:00:00+00:00'")
+        conn.commit()
+    waiter = _waiter(tmp_path, messages_project)
+    _wait_for_lease(vault)
+
+    time.sleep(3)
+
+    assert waiter.poll() is None and _states(vault) == ["pending"]
+    waiter.kill()
+    waiter.communicate()
+
+
+@POSIX_ONLY
+def test_a_second_waiter_of_the_same_session_makes_the_first_exit_quietly(
+    tmp_path: Path, vault: Path, messages_project: Path, store: Store
+) -> None:
+    store.touch(RECEIVER)
+    first = _waiter(tmp_path, messages_project)
+    _wait_for_lease(vault)
+
+    second = _waiter(tmp_path, messages_project)
+    stdout, stderr = first.communicate(timeout=WAIT_SECONDS)
+
+    assert (first.returncode, stdout, stderr) == (0, "", "")
+    assert second.poll() is None
+    second.kill()
+    second.communicate()
+
+
+@POSIX_ONLY
+def test_waiter_exits_0_at_once_without_messages_enabled(tmp_path: Path, vault: Path) -> None:
+    project = _register(tmp_path, vault)
+
+    waiter = _waiter(tmp_path, project)
+    stdout, stderr = waiter.communicate(timeout=WAIT_SECONDS)
+
+    assert (waiter.returncode, stdout, stderr) == (0, "", "")
+
+
+def test_plugin_runs_the_waiter_for_stop_with_asyncrewake() -> None:
+    hooks = json.loads((ROOT / "plugin" / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+
+    [hook] = [h for group in hooks["hooks"]["Stop"] for h in group["hooks"]]
+    assert hook["asyncRewake"] is True and hook["timeout"] == 14400
+    assert hook["command"].endswith('episteme-hook.py" --client claude --event Stop --wait')
