@@ -59,5 +59,5 @@ Cada hallazgo se informa con su evidencia: `ruta:línea` del archivo y `ruta:lí
 ## Módulos instalados
 
 - Si hay `.claude/hooks/doc-review.py`: la marca de `README.md` y `CLAUDE.md` existe y su sha está en la historia.
-- Los hooks registrados en `.claude/settings.local.json` existen y arrancan (`python3 <hook> < /dev/null` sale con 0).
+- Los hooks registrados en `.claude/settings.local.json` existen y arrancan (`uv run --no-project python -I <hook> < /dev/null` sale con 0). Un hook registrado con `python3` está desactualizado: señálalo y propón el cambio, sin migrar solo.
 - `CLAUDE.local.md` tiene una fila por cada pieza local, y cada pieza está en `.git/info/exclude`.

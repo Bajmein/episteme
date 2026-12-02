@@ -4,6 +4,11 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+### Cambiado
+
+- Los hooks locales que monta `/episteme:scaffold` (`doc-review`, `python-serena`, `session-brief`) se registran con `uv run --no-project python -I <hook>` en lugar de `python3 -I`, como los del plugin (sin fijar versión: uv toma la del proyecto). La auditoría de scaffold señala como desactualizados los hooks registrados con `python3`.
+- Los hooks del plugin (`extract-wake.py`, `digest-allow.py`) y los comandos del extractor y de `/episteme-docs:docs` piden `--python '>=3.14'` en lugar de `--python 3.14`: usan el Python más nuevo disponible (3.15 si está) y siguen exigiendo 3.14 como mínimo. Si tienes reglas `Bash(uv run --no-project --python 3.14 python -I …)` en tus permisos, cámbialas.
+
 ## [0.29.0] - 2026-12-02
 
 ### Añadido

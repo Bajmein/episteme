@@ -95,7 +95,7 @@ Locales por defecto: sus rutas van a `.git/info/exclude` y se indexan en `CLAUDE
 - `grep -rn '{{' <archivos escritos>` sale vacío.
 - Los enlaces relativos de `README.md` y `CLAUDE.md` existen.
 - Cada glob de `paths:` de las reglas escritas coincide con al menos un archivo (`git ls-files '<glob>'`).
-- Los hooks copiados arrancan: `python3 .claude/hooks/<hook>.py < /dev/null` sale con 0 (`python-serena.py` con los argumentos `pre` y `remind`).
+- Los hooks copiados arrancan: `uv run --no-project python -I .claude/hooks/<hook>.py < /dev/null` sale con 0 (`python-serena.py` con los argumentos `pre` y `remind`).
 
 ### 7. Registro en episteme
 
@@ -113,4 +113,4 @@ El hook `doc-review` avisa al empezar la sesión cuando `README.md` o `CLAUDE.md
 2. Audita solo ese documento (`readme` o `claude`) con `referencia/auditoria.md`.
 3. Con `MODE = "auto"` (por defecto): aplica sin preguntar las correcciones de hechos (lo que contradice al repo), actualiza la marca y al final informa del diff. Lo que no es un hecho (estilo, estructura) se propone y espera aprobación.
 4. Con `MODE = "propose"`: propone el diff, aplica solo lo aprobado y actualiza la marca.
-5. Sin commit. Si la persona pide posponerlo: `python3 .claude/hooks/doc-review.py snooze <doc> <días>`.
+5. Sin commit. Si la persona pide posponerlo: `uv run --no-project python -I .claude/hooks/doc-review.py snooze <doc> <días>`.

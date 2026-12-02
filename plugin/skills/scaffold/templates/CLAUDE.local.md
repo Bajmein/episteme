@@ -14,7 +14,7 @@ Instrucciones locales de este clone. No se versionan: `.git/info/exclude`.
 ## Revisión de README.md y CLAUDE.md
 
 - El hook `doc-review` avisa al empezar la sesión cuando `README.md` o `CLAUDE.md` acumulan actividad desde su última revisión. Al cerrar la tarea en curso, revísalo con `/episteme:scaffold auditar <parte>`.
-- Posponer: `python3 .claude/hooks/doc-review.py snooze README.md 7`.
+- Posponer: `uv run --no-project python -I .claude/hooks/doc-review.py snooze README.md 7`.
 
 ## Índice de la config local
 

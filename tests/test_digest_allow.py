@@ -15,7 +15,7 @@ PLUGIN = ROOT / "plugin"
 SCRIPT = PLUGIN / "hooks" / "digest-allow.py"
 PLUGIN_ROOT = "/home/u/.claude/plugins/cache/episteme/episteme/0.21.0"
 DIGEST = (
-    "uv run --no-project --python 3.14 python -I "
+    "uv run --no-project --python '>=3.14' python -I "
     f"{PLUGIN_ROOT}/skills/sesion/scripts/transcript_digest.py"
 )
 TRANSCRIPT = "'/home/u/.claude/projects/-repo/abc.jsonl'"
@@ -72,7 +72,7 @@ def test_allows_the_extractor_digest_command(command: str) -> None:
         GOOD.replace("0.21.0", "0.20.0"),
         GOOD.replace("transcript_digest.py", "other.py"),
         GOOD.replace("python -I ", "python -I -c 'x' "),
-        "uv run --no-project --python 3.14 python -I /home/u/.claude/plugins/cache/other/x.py "
+        "uv run --no-project --python '>=3.14' python -I /home/u/.claude/plugins/cache/other/x.py "
         "'/tmp/t.jsonl' /skills/sesion/scripts/transcript_digest.py --max-chars 80000",
     ],
 )
@@ -129,6 +129,6 @@ def test_plugin_registers_the_hook_only_for_uv_python_commands() -> None:
     (hook,) = entry["hooks"]
 
     assert entry["matcher"] == "Bash"
-    assert hook["if"] == "Bash(uv run --no-project --python 3.14 python -I *)"
+    assert hook["if"] == "Bash(uv run --no-project --python '>=3.14' python -I *)"
     assert "${CLAUDE_PLUGIN_ROOT}/hooks/digest-allow.py" in hook["command"]
     assert "asyncRewake" not in hook

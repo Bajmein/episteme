@@ -1,7 +1,7 @@
 """Digest of a Claude Code transcript for the episteme extractor: what was asked, said and done.
 
-Standard library only; it runs with ``uv run --no-project --python 3.14 python -I``. It reads one
-``.jsonl`` under a ``projects`` folder and prints Markdown to stdout:
+Standard library only; it runs with ``uv run --no-project --python '>=3.14' python -I``. It reads
+one ``.jsonl`` under a ``projects`` folder and prints Markdown to stdout:
 
     transcript_digest.py <transcript.jsonl> [--since <ISO date|inicio>] [--max-chars N]
 

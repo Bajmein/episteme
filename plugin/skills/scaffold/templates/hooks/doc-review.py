@@ -7,8 +7,10 @@ commits since that mark by Conventional Commits type and, once a document is due
 review it when the current task is done. One notice per session; `compact` and `clear` repeat
 nothing.
 
-    python3 .claude/hooks/doc-review.py                     SessionStart (JSON on stdin)
-    python3 .claude/hooks/doc-review.py snooze README.md 7  silence one document for 7 days
+    uv run --no-project python -I .claude/hooks/doc-review.py
+        SessionStart (JSON on stdin)
+    uv run --no-project python -I .claude/hooks/doc-review.py snooze README.md 7
+        silence one document for 7 days
 
 Standard library only. Any error exits 0 without output: the hook never breaks the session.
 State lives in `$(git rev-parse --git-path doc-review.json)`: never versioned, one per worktree.
@@ -236,7 +238,8 @@ def instruction(item: Status) -> str:
         "No interrumpas la tarea en curso. Al cerrarla, revísalo con "
         f"/episteme:scaffold auditar {part}:",
         action,
-        f"Si la persona pide posponerlo: python3 {HOOK_PATH} snooze {item.doc} 7",
+        "Si la persona pide posponerlo: uv run --no-project python -I "
+        f"{HOOK_PATH} snooze {item.doc} 7",
     ])
 
 
