@@ -185,3 +185,27 @@ def test_clean_line_cuts_long_text() -> None:
 
     assert len(cleaned) == hookmode.LINE_MAX
     assert cleaned.endswith("…")
+
+
+def test_messages_mode_lets_stop_carry_additional_context() -> None:
+    out = json.loads(hookmode.render("Stop", "pending", messages=True))
+
+    assert out == {"hookSpecificOutput": {"hookEventName": "Stop", "additionalContext": "pending"}}
+    assert hookmode.render("Stop", "pending") == ""
+
+
+def test_messages_mode_shows_the_notice_on_every_context_event(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("NO_COLOR", "1")
+
+    out = json.loads(hookmode.render("PostToolBatch", "ctx", "› Message from x", messages=True))
+
+    assert out["systemMessage"] == "› Message from x"
+    assert out["hookSpecificOutput"]["hookEventName"] == "PostToolBatch"
+    assert hookmode.render("PostToolBatch", "", "aviso") == ""
+
+
+@pytest.mark.parametrize("event", ["PreCompact", "PostCompact", "SessionEnd"])
+def test_messages_mode_keeps_the_other_silent_events_silent(event: str) -> None:
+    assert hookmode.render(event, "ctx", "aviso", messages=True) == ""

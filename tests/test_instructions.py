@@ -69,3 +69,19 @@ async def test_removed_tool_in_hook_mode_adds_context_without_blocking(vault: Pa
 async def test_removed_tool_with_silent_event_says_nothing(vault: Path) -> None:
     async with mcp_client(vault) as c:
         assert await c.ok("links", hook_event="SessionEnd") == ""
+
+
+async def test_instructions_mention_messages_only_when_enabled(vault: Path) -> None:
+    async with mcp_client(vault) as c:
+        off = c.session.initialize_result.instructions
+    path = vault / "episteme.toml"
+    path.write_text(
+        path.read_text(encoding="utf-8") + "\n[messages]\nenabled = true\n", encoding="utf-8"
+    )
+
+    async with mcp_client(vault) as c:
+        on = c.session.initialize_result.instructions
+
+    assert "messages(action=" not in off
+    assert 'messages(action="inbox")' in on
+    assert len(on) <= 2000
