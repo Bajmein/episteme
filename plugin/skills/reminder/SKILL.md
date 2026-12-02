@@ -1,6 +1,6 @@
 ---
 name: reminder
-description: Guarda un recordatorio en episteme para el proyecto actual: con fecha, sale al acercarse; sin fecha, una vez en la próxima sesión. Úsala con /episteme:reminder y el texto, con una fecha opcional.
+description: Guarda un recordatorio en episteme para el proyecto actual. Con fecha, sale al acercarse; sin fecha, una vez en la próxima sesión. Úsala con /episteme:reminder y el texto, con una fecha opcional.
 argument-hint: "<texto del recordatorio> [fecha YYYY-MM-DD]"
 disable-model-invocation: true
 ---
