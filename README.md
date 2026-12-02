@@ -140,7 +140,7 @@ Las skills también cargan en agy. `/episteme:agy` y `/episteme:copilot` dejan e
 
 Al abrir una sesión, episteme avisa si hay una versión nueva, como lo hace Claude Code con las suyas ([Aviso de versión nueva](docs/hooks.md#aviso-de-versión-nueva)), y pone al día la config del proyecto (hooks, permisos y las copias de agy y Copilot CLI) con la del plugin instalado ([Puesta al día de los proyectos](docs/hooks.md#puesta-al-día-de-los-proyectos)).
 
-Por dentro, Claude usa 10 herramientas: buscar, leer, guardar, corregir, revisar, agrupar proyectos para el recall y otras. Cada memoria tiene un tipo (decisión, norma, lección…) y una prioridad del 1 al 5; las de 5 son las normas que Claude ve al empezar. Detalle en [Tools y memorias](docs/tools.md#memorias).
+Por dentro, Claude usa 10 herramientas: buscar, leer, guardar, corregir, revisar, agrupar proyectos para el recall y otras (con `[messages]` activo, una más: `messages`, para que agentes de distintas cuentas, agy y Copilot CLI se escriban entre sí). Cada memoria tiene un tipo (decisión, norma, lección…) y una prioridad del 1 al 5; las de 5 son las normas que Claude ve al empezar. Detalle en [Tools y memorias](docs/tools.md#memorias).
 
 <details>
 <summary><b>Qué hacen los hooks en cada sesión</b></summary>

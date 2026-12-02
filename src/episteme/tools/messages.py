@@ -1,0 +1,331 @@
+"""The messages tool and the ``context(mode="messages")`` delivery of the hooks.
+
+Both exist only with ``[messages] enabled = true``; without it the tool is not registered and
+the hook mode answers an empty string. The caller's identity is fixed here from the MCP
+client, never from the agent: see ``identity``.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import sqlite3
+from collections.abc import Callable
+from contextvars import ContextVar
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Annotated, Any
+
+from mcp.server.mcpserver import MCPServer
+from pydantic import Field
+
+from episteme import hookmode, prompting
+from episteme import session as sessions
+from episteme.engine import Engine
+from episteme.errors import EpistemeError, invalid
+from episteme.messages import Identity, Notice, Route, Store
+from episteme.tools.args import dump
+
+SEND = "send"
+INBOX = "inbox"
+DONE = "done"
+WHO = "who"
+SENT = "sent"
+# What each action takes: an argument outside its set is refused instead of ignored.
+_ALLOWED = {
+    SEND: {"to", "reply_to", "body", "urgent"},
+    INBOX: set(),
+    DONE: {"ids"},
+    WHO: {"project"},
+    SENT: set(),
+}
+MAX_REMINDER_TURNS = 5  # agent turns since the last human prompt that still get Stop reminders
+AGY_NAMES = ("agy", "antigravity")  # fragments of the MCP client name of agy
+ACCOUNT_PREFIX = ".claude-"
+DEFAULT_ACCOUNT = "default"
+_SAFE_ID = re.compile(r"[\w-]{1,128}")
+_PLACEHOLDER = re.compile(r"\$\{[\w.]+\}")
+_NO_ID = "this client does not identify its session. It can receive messages but not send them."
+_NO_ID_YET = "your session is not identified yet. Retry after the next user message."
+
+# (client name, root conversation id) of the request being served; set by the server.
+CALLER: ContextVar[tuple[str | None, str | None]] = ContextVar(
+    "episteme_caller", default=(None, None)
+)
+
+
+# -- identity ---------------------------------------------------------------------------
+
+
+def client_kind(name: str | None, meta_session: str | None) -> str:
+    """``claude``, ``agy`` or ``copilot`` from the MCP client name and its meta session."""
+    lowered = (name or "").lower()
+    if "copilot" in lowered:
+        return "copilot"
+    if any((meta_session, *(token in lowered for token in AGY_NAMES))):
+        return "agy"
+    return "claude"
+
+
+def claude_account() -> str:
+    """The Claude Code account: ``CLAUDE_CONFIG_DIR`` basename without ``.claude-``."""
+    raw = os.environ.get("CLAUDE_CONFIG_DIR", "").strip()
+    base = Path(raw).name if raw else ""
+    account = base.removeprefix(ACCOUNT_PREFIX)
+    return account if account and account != ".claude" else DEFAULT_ACCOUNT
+
+
+def identity(project: str, session: str | None, caller: tuple[str | None, str | None]) -> Identity:
+    """The caller as an ``Identity``; ``invalid`` when its client gives no session id.
+
+    ``session`` is what a hook passed; without it, Claude uses the id the hooks of this
+    process left behind and agy and Copilot the ``_meta`` conversation id.
+    """
+    name, meta_session = caller
+    kind = client_kind(name, meta_session)
+    session_id = session or (sessions.IDS.get("session") if kind == "claude" else meta_session)
+    if not session_id:
+        raise invalid(_NO_ID_YET if kind == "claude" else _NO_ID)
+    account = claude_account() if kind == "claude" else ""
+    return Identity(kind, account, session_id, project)
+
+
+# -- the tool ---------------------------------------------------------------------------
+
+
+def register(server: MCPServer, engine: Engine, store: Store) -> None:
+    """Register the messages tool on ``server``."""
+    _register_messages(server, engine, store)
+
+
+def _passed(given: dict[str, Any]) -> set[str]:
+    return {k for k, v in given.items() if v is not None and v is not False and v != []}
+
+
+def _check_args(action: str, given: dict[str, Any]) -> None:
+    """Refuse an unknown action or an argument it does not take."""
+    allowed = _ALLOWED.get(action)
+    if allowed is None:
+        raise invalid(f'unknown action "{action}". Use send, inbox, done, who or sent.')
+    if stray := sorted(_passed(given) - allowed):
+        raise invalid(f'{", ".join(stray)} does not apply to action="{action}". Drop it.')
+
+
+def _send(store: Store, who: Identity, args: dict[str, Any]) -> dict[str, Any]:
+    body = args["body"]
+    if not body:
+        raise invalid('action="send" needs body. Write the message.')
+    route = Route(args["to"], args["reply_to"], bool(args["urgent"]))
+    return store.send(who, body, route)
+
+
+def _done(store: Store, who: Identity, args: dict[str, Any]) -> dict[str, Any]:
+    if not args["ids"]:
+        raise invalid('action="done" needs ids. Pass message ids from messages(action="inbox").')
+    return {"done": store.done(who, args["ids"])}
+
+
+_ACTIONS: dict[str, Callable[[Store, Identity, dict[str, Any]], Any]] = {
+    SEND: _send,
+    INBOX: lambda store, who, args: {"messages": store.inbox(who)},
+    DONE: _done,
+    WHO: lambda store, who, args: {"sessions": store.who(who, args["project"]), "you": who.prefix},
+    SENT: lambda store, who, args: {"messages": store.sent(who)},
+}
+
+
+def _storage_error(exc: Exception) -> EpistemeError:
+    return invalid(f"the message store failed ({type(exc).__name__}). Retry in a moment.")
+
+
+def _register_messages(server: MCPServer, engine: Engine, store: Store) -> None:
+    """Register the messages tool on ``server``."""
+
+    @server.tool(structured_output=False)
+    def messages(
+        action: Annotated[
+            str, Field(description='"send", "inbox", "done", "who" or "sent".')
+        ],
+        to: Annotated[
+            str | None,
+            Field(
+                description="send: an address from who (<client>.<project>.<id>), or "
+                "project:<name> for every session of a project."
+            ),
+        ] = None,
+        reply_to: Annotated[
+            int | None,
+            Field(
+                description="send: id of a message you received; answers its sender in the "
+                "same thread and marks it done. Use instead of to."
+            ),
+        ] = None,
+        body: Annotated[
+            str | None, Field(description="send: the message, up to 4000 characters.")
+        ] = None,
+        urgent: Annotated[
+            bool, Field(description="send: the recipient pauses at its next safe point.")
+        ] = False,
+        ids: Annotated[
+            list[int] | None, Field(description="done: ids of the messages you attended.")
+        ] = None,
+        project: Annotated[
+            str | None, Field(description="who: only the sessions of this project.")
+        ] = None,
+    ) -> str:
+        """Send and read messages between agent sessions (sessions of this vault's projects).
+
+        Inside one Claude Code account prefer its native SendMessage; use this to reach
+        another account, agy or Copilot CLI. A message is queued: the recipient sees a
+        notice at its next hook (urgent: it pauses at the next safe point and answers;
+        normal: after finishing its task) and reads it with inbox. An unread message
+        expires after [messages] expire_hours. Never put secrets in a message.
+
+        action="who" lists the sessions you can reach (optional project): {"sessions":
+        [{"address", "project", "last_seen"}], "you"}. action="send" with to (an address or
+        project:<name>) or reply_to, body and optional urgent returns {"id", "recipients"}.
+        action="inbox" returns your unread messages, urgent first, with their full body:
+        {"messages": [{"id", "from", "to", "thread", "urgent", "body", "created"}]}; they
+        become read. action="done" with ids marks messages attended: {"done": [ids]}.
+        action="sent" returns your latest sent messages with the state of each delivery
+        (pending, notified, read, done or expired).
+
+        More than 10 sends since the last human prompt are refused (invalid_argument): wait
+        for the user. A client that does not identify its session cannot use this tool.
+        """
+        given = {
+            "to": to, "reply_to": reply_to, "body": body,
+            "urgent": urgent, "ids": ids, "project": project,
+        }  # fmt: skip
+        _check_args(action, given)
+        who = identity(engine.need_project(None), None, CALLER.get())
+        try:
+            return dump(_ACTIONS[action](store, who, given))
+        except (sqlite3.Error, OSError) as exc:
+            raise _storage_error(exc) from exc
+
+
+# -- delivery to hooks ------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class HookCall:
+    """What a hook passes to ``context(mode="messages")``."""
+
+    session: str | None
+    project: str | None
+    prompt: str | None
+    hook_event: str | None
+    agent_id: str | None
+
+
+def is_human(prompt: str | None) -> bool:
+    """A prompt the person typed: not empty and not one the harness or episteme generated."""
+    text = (prompt or "").lstrip()
+    return bool(text) and not text.startswith(prompting.HARNESS_PREFIXES)
+
+
+def is_subagent(agent_id: str | None) -> bool:
+    return bool(agent_id) and not _PLACEHOLDER.fullmatch(agent_id or "")
+
+
+def _hook_identity(engine: Engine, store: Store | None, call: HookCall) -> Identity | None:
+    """Who the hook speaks for, or ``None`` when messaging has nothing to do here."""
+    if store is None or is_subagent(call.agent_id):
+        return None
+    if not call.session or not _SAFE_ID.fullmatch(call.session):
+        return None
+    project = engine.project or engine.need_project(call.project)  # same one the tool uses
+    allowed = engine.vault.config.messages.projects
+    if allowed and project not in allowed:
+        return None
+    return identity(project, call.session, CALLER.get())
+
+
+def _notice_text(notice: Notice) -> str:
+    urgent = f" ({notice.urgent} urgent)" if notice.urgent else ""
+    senders = ", ".join(notice.senders)
+    text = (
+        f"episteme · messages: {notice.count} new{urgent} for {notice.address} from "
+        f'{senders}. Call messages(action="inbox").'
+    )
+    if notice.urgent:
+        text += " Urgent: pause at the next safe point and answer."
+    return text
+
+
+def _visible_line(notice: Notice) -> str:
+    urgent = " (urgent)" if notice.urgent else ""
+    return f"› Message from {', '.join(notice.senders)}{urgent}"
+
+
+def _bodies_text(items: list[dict[str, Any]], address: str) -> str:
+    """Copilot gets the full messages: its MCP cannot read the inbox itself."""
+    lines = [f"episteme · messages for {address}:"]
+    for item in items:
+        flag = " (urgent)" if item["urgent"] else ""
+        lines.append(f"[{item['id']}] from {item['from']}{flag}: {item['body']}")
+    return "\n".join(lines)
+
+
+def _reminder_text(address: str) -> str:
+    return (
+        f"episteme · messages: an urgent message for {address} is still open. "
+        'Call messages(action="inbox"), answer it and mark it done.'
+    )
+
+
+def _is_human_prompt(call: HookCall) -> bool:
+    return call.hook_event == "UserPromptSubmit" and is_human(call.prompt)
+
+
+def _bodies(store: Store, who: Identity) -> tuple[str, str]:
+    items = store.inbox(who)
+    if not items:
+        return "", ""
+    senders = ", ".join(dict.fromkeys(item["from"] for item in items))
+    return _bodies_text(items, store.touch(who)), f"› Message from {senders}"
+
+
+def _notice(store: Store, who: Identity) -> tuple[str, str]:
+    notice = store.notify(who)
+    return (_notice_text(notice), _visible_line(notice)) if notice else ("", "")
+
+
+def _collect(store: Store, who: Identity, call: HookCall) -> tuple[str, str]:
+    """``(text for the model, line for the person)`` for this hook call."""
+    if _is_human_prompt(call):
+        store.reset_budget(who)
+    text, visible = _bodies(store, who) if who.client == "copilot" else _notice(store, who)
+    return text or _stop_reminder(store, who, call), visible
+
+
+def _stop_reminder(store: Store, who: Identity, call: HookCall) -> str:
+    """On ``Stop`` with no new message, the reminder for an open urgent one (or ``""``)."""
+    if call.hook_event != "Stop":
+        return ""
+    return _reminder_text(store.touch(who)) if _remind(store, who) else ""
+
+
+def _remind(store: Store, who: Identity) -> bool:
+    """Count a Stop turn; True when an open urgent message deserves a reminder."""
+    return store.count_agent_turn(who) <= MAX_REMINDER_TURNS and store.remind(who) > 0
+
+
+def deliver(engine: Engine, store: Store | None, call: HookCall) -> str:
+    """The output of ``context(mode="messages")``: empty unless there is something to say.
+
+    Never raises for storage or identity problems: a hook must not fail the session.
+    """
+    try:
+        who = _hook_identity(engine, store, call)
+        if who is None or store is None:
+            return ""
+        text, visible = _collect(store, who, call)
+    except (sqlite3.Error, OSError, EpistemeError):
+        return ""
+    if not text:
+        return ""
+    if call.hook_event:
+        return hookmode.render(call.hook_event, text, visible, messages=True)
+    return dump({"text": text})

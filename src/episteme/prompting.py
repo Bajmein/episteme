@@ -40,6 +40,8 @@ HARNESS_PREFIXES = (
     "Another Claude session sent a message:",
     "This session is being continued from a previous conversation",
     "<cross-session-message",
+    "Stop hook blocking error from command",
+    "episteme · messages:",
 )
 
 WRITES: int = 0  # memories written in this process by agent calls (remember, revise); see server
