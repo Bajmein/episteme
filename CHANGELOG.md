@@ -4,6 +4,8 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+## [0.26.0] - 2026-12-02
+
 ### Corregido
 
 - El recall por mensaje se salta los mensajes que empiezan por `<cross-session-message>` (de otra sesión), como los demás del harness (#105).
@@ -501,7 +503,8 @@ Sin tag propio: salió dentro de `v0.3.3`.
 - Tools `search`, `read` y `links`; `remember` y `revise` con validación del esquema; `review` y `context`; los tools para hooks.
 - `scripts/migrate_omega.py` para migrar un export de OMEGA.
 
-[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.25.0...HEAD
+[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.26.0...HEAD
+[0.26.0]: https://github.com/Bajmein/episteme/compare/v0.25.0...v0.26.0
 [0.25.0]: https://github.com/Bajmein/episteme/compare/v0.24.0...v0.25.0
 [0.24.0]: https://github.com/Bajmein/episteme/compare/v0.23.0...v0.24.0
 [0.23.0]: https://github.com/Bajmein/episteme/compare/v0.22.1...v0.23.0
