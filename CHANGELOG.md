@@ -4,6 +4,11 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+### Añadido
+
+- Tool `recall` (`action="list"|"add"|"remove"`): lista y cambia `[recall] groups` de `episteme.toml` sin editarlo a mano. Conserva el resto del archivo, con sus comentarios y su modo. El cambio vale en el acto en la sesión que lo hace y en las otras abiertas desde la siguiente. Pide permiso: `/episteme:setup` no lo pone en `allow`.
+- `[recall] private` en `episteme.toml`: proyectos que no pueden entrar en ningún grupo. Un grupo que nombra uno impide arrancar, y el tool `recall` lo rechaza. Solo la persona edita esa lista, a mano.
+
 ## [0.24.0] - 2026-12-02
 
 ### Añadido

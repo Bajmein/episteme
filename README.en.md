@@ -141,7 +141,7 @@ For some tasks there are shortcuts:
 
 The skills also load in agy. `/episteme:agy` and `/episteme:copilot` leave welcome and per-message context hooks in the project, without the other automations ([agy](docs/instalacion.md#agy-opcional), [Copilot CLI](docs/instalacion.md#copilot-cli-opcional), in Spanish).
 
-Under the hood, Claude uses 9 tools: search, read, save, correct, review and others. Each memory has a type (decision, rule, lesson…) and a priority from 1 to 5; priority-5 memories are the rules Claude sees at the start. Detail in [Tools and memories](docs/tools.md#memorias) (in Spanish).
+Under the hood, Claude uses 10 tools: search, read, save, correct, review, group projects for recall and others. Each memory has a type (decision, rule, lesson…) and a priority from 1 to 5; priority-5 memories are the rules Claude sees at the start. Detail in [Tools and memories](docs/tools.md#memorias) (in Spanish).
 
 <details>
 <summary><b>What the hooks do in each session</b></summary>

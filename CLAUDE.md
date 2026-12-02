@@ -17,7 +17,7 @@ Python: el paquete pide `>=3.14` (`requires-python`, ruff `py314`); aquí y en e
 
 ## Invariantes
 
-- **Alcance cerrado.** Solo tools MCP, sin CLI para el agente; `scripts/` es de la persona, en local. Fuera de `memory/`, los tools escriben solo en zonas con tool propio (`docs`, `sesiones` con `session`, `planes` con `plan`). No hay mover, renombrar, borrar, sync, web, HTTP ni embeddings. Nada de tools, parámetros u opciones sin pedido.
+- **Alcance cerrado.** Solo tools MCP, sin CLI para el agente; `scripts/` es de la persona, en local. Fuera de `memory/`, los tools escriben solo en zonas con tool propio (`docs`, `sesiones` con `session`, `planes` con `plan`), y `recall`, que solo escribe `[recall] groups` de `episteme.toml`. No hay mover, renombrar, borrar, sync, web, HTTP ni embeddings. Nada de tools, parámetros u opciones sin pedido.
 - **Paquetes.** `memory/`, `index/`, `docs/`, `session/` y `plans/` reexportan en `__init__.py`: `from episteme import memory`, no el módulo interno.
 - **SDK de MCP 2.x** (`mcp>=2.3,<3`). La clase es `MCPServer`; `instructions=` siempre por keyword (por posición acaba en `title`). Los tipos de `mcp.types` son pydantic en snake_case (`input_schema`, `structured_content`, `is_error`); el camelCase solo sale con `model_dump(by_alias=True)`. Si algo no cuadra, manda el código del SDK en `.venv`.
 - **Tests.** `tests/fixtures/vault/` no se modifica: los tests lo copian a `tmp_path`. Los de integración arrancan el servidor por stdio (`stdio_client`, `ClientSession`).

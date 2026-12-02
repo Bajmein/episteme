@@ -88,6 +88,12 @@ def test_recall_ignore_loads_normalised_words(vault: Path) -> None:
     assert load_config(vault).recall.ignore == frozenset({"revisa", "ano"})
 
 
+def test_recall_private_loads_when_valid(vault: Path) -> None:
+    _append_config(vault, '[recall]\ngroups = [["empresa", "filial"]]\nprivate = ["perfiles"]')
+
+    assert load_config(vault).recall.private == frozenset({"perfiles"})
+
+
 def test_recall_groups_load_when_valid(vault: Path) -> None:
     _append_config(vault, '[recall]\ngroups = [["empresa", "filial"], ["a", "b", "c"]]')
 
@@ -110,6 +116,12 @@ def test_recall_groups_load_when_valid(vault: Path) -> None:
         ('[recall]\nignore = ["wp-connector"]', "one word"),
         ('[recall]\nignore = [""]', "one word"),
         ('[recall]\nignore = [3]', "one word"),
+        ('[recall]\nprivate = "perfiles"', "private must be a list of projects"),
+        ('[recall]\nprivate = ["perfiles", ""]', "private must be a list of projects"),
+        (
+            '[recall]\ngroups = [["empresa", "perfiles"]]\nprivate = ["perfiles"]',
+            '"perfiles" is in private',
+        ),
     ],
 )
 def test_bad_recall_config_stops_startup(vault: Path, extra: str, needle: str) -> None:
