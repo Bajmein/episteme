@@ -4,6 +4,8 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+## [0.32.0] - 2026-12-03
+
 ### Cambiado
 
 - La mensajería del hook de agy, Copilot CLI y Claude Code va en un archivo aparte, `plugin/hooks/episteme-messages.py`, que `episteme-hook.py` carga desde su misma carpeta (#147). `/episteme:agy`, `/episteme:copilot` y la puesta al día al abrir Claude Code copian los dos archivos; una copia vieja que solo tiene `episteme-hook.py` recibe el segundo en la siguiente puesta al día. El comportamiento no cambia.
@@ -580,7 +582,8 @@ Sin tag propio: salió dentro de `v0.3.3`.
 - Tools `search`, `read` y `links`; `remember` y `revise` con validación del esquema; `review` y `context`; los tools para hooks.
 - `scripts/migrate_omega.py` para migrar un export de OMEGA.
 
-[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.31.1...HEAD
+[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.32.0...HEAD
+[0.32.0]: https://github.com/Bajmein/episteme/compare/v0.31.1...v0.32.0
 [0.31.1]: https://github.com/Bajmein/episteme/compare/v0.31.0...v0.31.1
 [0.31.0]: https://github.com/Bajmein/episteme/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/Bajmein/episteme/compare/v0.29.0...v0.30.0
