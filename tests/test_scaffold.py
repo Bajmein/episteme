@@ -122,12 +122,14 @@ def test_module_settings_commands_name_an_existing_hook(name: str) -> None:
         for hook in group["hooks"]
     ]
 
-    scripts = [re.search(r"/\.claude/hooks/([\w-]+\.py)", command) for command in commands]
+    prefix = 'uv run --no-project python -I "$CLAUDE_PROJECT_DIR/.claude/hooks/'
     # Some hooks run an installed CLI (serena-hooks) instead of a copied script.
-    names = [match.group(1) for match in scripts if match]
+    scripts = [command for command in commands if not command.startswith("serena-hooks ")]
 
-    assert names or "serena-hooks" in " ".join(commands)
-    assert all((HOOKS / name).is_file() for name in names)
+    assert scripts
+    for command in scripts:
+        assert command.startswith(prefix), command
+        assert (HOOKS / command.removeprefix(prefix).split('"')[0]).is_file(), command
 
 
 def test_gitignore_has_a_block_per_stack() -> None:
@@ -206,10 +208,6 @@ def _make_project_dirs(root: Path) -> None:
 PYTHON_CALLS = [
     _call("mcp__serena__find_symbol", name_path="x"),
     _call("Read", file_path="/p/a.py"),
-    _call("Edit", file_path="/p/a.pyi"),
-    _call("MultiEdit", file_path="a.py"),
-    _call("Write", file_path="a.py"),
-    _call("NotebookEdit", file_path="a.py"),
     _call("Grep", pattern="x", type="py"),
     _call("Grep", pattern="x", glob="*.py"),
     _call("Grep", pattern="x", path="a.pyi"),
@@ -218,6 +216,7 @@ PYTHON_CALLS = [
 OTHER_CALLS = [
     _call("Read", file_path="/p/README.md"),
     _call("Edit", file_path="/p/a.json"),
+    _call("Edit", file_path="/p/a.py"),
     _call("Grep", pattern="x", glob="*.md"),
     _call("Grep", pattern="x", path="docs"),
     _call("Grep", pattern="x"),

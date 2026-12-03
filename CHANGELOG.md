@@ -4,6 +4,10 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+### Cambiado
+
+- El hook `remind` que genera `/episteme:scaffold` en `python-serena.py` solo cuenta Read, Grep y las tools de Serena, como ya decía su matcher; antes también contaba Edit, MultiEdit, Write y NotebookEdit (#162).
+
 ## [0.33.0] - 2026-12-03
 
 ### Corregido
