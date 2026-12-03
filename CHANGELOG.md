@@ -4,6 +4,8 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+## [0.31.1] - 2026-12-03
+
 ### Corregido
 
 - `claude -p` y el Agent SDK ya no quedan colgados con `[messages]` activo: el hook `Stop` que espera mensajes sale enseguida cuando `CLAUDE_CODE_ENTRYPOINT` empieza por `sdk`. Antes retenía la sesión (y su `result`) hasta 4 h (#145).
@@ -570,7 +572,8 @@ Sin tag propio: salió dentro de `v0.3.3`.
 - Tools `search`, `read` y `links`; `remember` y `revise` con validación del esquema; `review` y `context`; los tools para hooks.
 - `scripts/migrate_omega.py` para migrar un export de OMEGA.
 
-[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.31.0...HEAD
+[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.31.1...HEAD
+[0.31.1]: https://github.com/Bajmein/episteme/compare/v0.31.0...v0.31.1
 [0.31.0]: https://github.com/Bajmein/episteme/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/Bajmein/episteme/compare/v0.29.0...v0.30.0
 [0.29.0]: https://github.com/Bajmein/episteme/compare/v0.28.0...v0.29.0
