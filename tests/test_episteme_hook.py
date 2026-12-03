@@ -531,10 +531,15 @@ def test_plugin_runs_the_waiter_for_stop_with_asyncrewake() -> None:
 
 AGY = Identity("agy", "", "c1", "fabrik")
 LINUX_ONLY = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
-REMINDER = (
-    "episteme · messages: an urgent message for {} is still open. "
-    'Call messages(action="inbox"), answer it and mark it done.'
-)
+
+
+def _reminder(address: str, id_: int, sender: str, body: str) -> str:
+    return (
+        f"episteme · messages: urgent message(s) for {address} still open (not done):\n"
+        f"[{id_}] from {sender} (urgent): {body}\n"
+        f'Answer it and mark it done: messages(action="send", reply_to={id_}, body=...) '
+        f'or messages(action="done", ids=[{id_}]).'
+    )
 
 
 def _agy_messages(tmp_path: Path, vault: Path, wait: int = 3) -> Path:
@@ -774,14 +779,17 @@ def test_agy_stop_reminds_an_open_urgent_message_at_most_twice(
     tmp_path: Path, vault: Path, store: Store
 ) -> None:
     project = _agy_messages(tmp_path, vault, wait=1)
-    store.touch(SENDER)
+    sender = store.touch(SENDER)
     address = store.touch(AGY)
-    store.send(SENDER, "urgent", Route(to=address, urgent=True))
+    sent = store.send(SENDER, "urgent", Route(to=address, urgent=True))
     _run("agy", "PreInvocation", _pre_invocation(project), project)  # notified, never done
 
     answers = [_answer(_agy_hook(tmp_path, "Stop", _stop(project))) for _ in range(3)]
 
-    reminder = {"decision": "continue", "reason": REMINDER.format(address)}
+    reminder = {
+        "decision": "continue",
+        "reason": _reminder(address, sent["id"], sender, "urgent"),
+    }
     assert answers == [reminder, reminder, {}]
 
 
@@ -878,14 +886,17 @@ def test_copilot_subagent_hooks_get_no_messages(
 def test_copilot_agent_stop_blocks_twice_for_an_open_urgent_message(
     store: Store, copilot_project: Path
 ) -> None:
-    store.touch(SENDER)
+    sender = store.touch(SENDER)
     address = store.touch(COPILOT)
-    store.send(SENDER, "urgent", Route(to=address, urgent=True))
+    sent = store.send(SENDER, "urgent", Route(to=address, urgent=True))
     _copilot_hook("postToolUse", copilot_project)  # read, never done
 
     answers = [_copilot_hook("agentStop", copilot_project) for _ in range(3)]
 
-    reminder = {"decision": "block", "reason": REMINDER.format(address)}
+    reminder = {
+        "decision": "block",
+        "reason": _reminder(address, sent["id"], sender, "urgent"),
+    }
     assert answers == [[reminder], [reminder], [{}]]
 
 

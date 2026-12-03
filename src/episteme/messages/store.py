@@ -409,18 +409,7 @@ class Store:
                 "where message_id = ? and session_key = ?",
                 [(now.isoformat(), row[0], who.key) for row in rows],
             )
-            return [
-                {
-                    "id": id_,
-                    "from": sender,
-                    "to": recipient,
-                    "thread": thread,
-                    "urgent": bool(urgent),
-                    "body": body,
-                    "created": created,
-                }
-                for id_, sender, urgent, recipient, thread, body, created in rows
-            ]
+            return [_item(row) for row in rows]
 
         return self._write(work)
 
@@ -438,20 +427,22 @@ class Store:
         """Mark ``ids`` as attended for ``who``; returns the ids that changed."""
         return self._write(lambda conn, now: _finish(conn, who.key, ids, now.isoformat()))
 
-    def remind(self, who: Identity) -> int:
-        """Count one reminder on each unexpired urgent delivery of ``who`` that is
-        ``notified`` or ``read`` and has had fewer than ``MAX_REMINDERS``.
+    def remind(self, who: Identity, max_chars: int | None = None) -> list[dict[str, Any]]:
+        """The unexpired urgent deliveries of ``who`` still worth a reminder.
 
-        Returns how many deliveries were touched: ``0`` means nothing to remind.
+        Those ``notified`` or ``read`` with fewer than ``MAX_REMINDERS``, as ``inbox``
+        items. With ``max_chars``, only the first ones that fit (at least one), and only
+        those count one more reminder. ``[]`` means nothing to remind.
         """
 
-        def work(conn: sqlite3.Connection, now: datetime) -> int:
-            return conn.execute(
+        def work(conn: sqlite3.Connection, now: datetime) -> list[dict[str, Any]]:
+            rows = _fitting(_reminder_rows(conn, who, self._expiry_cutoff(now)), max_chars)
+            conn.executemany(
                 "update deliveries set reminders = reminders + 1 "
-                "where session_key = ? and state in ('notified', 'read') and reminders < ? "
-                "and message_id in (select id from messages where urgent = 1 and created >= ?)",
-                (who.key, MAX_REMINDERS, self._expiry_cutoff(now)),
-            ).rowcount
+                "where message_id = ? and session_key = ?",
+                [(row[0], who.key) for row in rows],
+            )
+            return [_item(row) for row in rows]
 
         return self._write(work)
 
@@ -655,6 +646,31 @@ def _finish(conn: sqlite3.Connection, key: str, ids: list[int], stamp: str) -> l
         if cursor.rowcount:
             changed.append(message_id)
     return changed
+
+
+def _item(row: Any) -> dict[str, Any]:
+    """A ``_DELIVERY_SELECT`` row as an ``inbox`` item."""
+    id_, sender, urgent, recipient, thread, body, created = row
+    return {
+        "id": id_,
+        "from": sender,
+        "to": recipient,
+        "thread": thread,
+        "urgent": bool(urgent),
+        "body": body,
+        "created": created,
+    }
+
+
+def _reminder_rows(conn: sqlite3.Connection, who: Identity, cutoff: str) -> list[Any]:
+    """Open urgent deliveries of ``who`` below ``MAX_REMINDERS``, oldest first."""
+    return conn.execute(
+        "select m.id, m.sender, m.urgent, m.recipient, m.thread, m.body, m.created "
+        "from deliveries d join messages m on m.id = d.message_id "
+        "where d.session_key = ? and d.state in ('notified', 'read') and d.reminders < ? "
+        "and m.urgent = 1 and m.created >= ? order by m.id",
+        (who.key, MAX_REMINDERS, cutoff),
+    ).fetchall()
 
 
 def _fitting(rows: list[Any], max_chars: int | None) -> list[Any]:

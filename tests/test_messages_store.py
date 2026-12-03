@@ -352,9 +352,9 @@ def test_remind_touches_open_urgent_deliveries_at_most_twice(
     counts = [store.remind(b) for _ in range(MAX_REMINDERS + 1)]
     store.done(b, [sent["id"]])
 
-    assert before_notice == 0
-    assert counts == [1, 1, 0]
-    assert store.remind(b) == 0
+    assert before_notice == []
+    assert [[m["body"] for m in items] for items in counts] == [["now"], ["now"], []]
+    assert store.remind(b) == []
 
 
 def test_expired_urgent_delivery_is_not_reminded(tmp_path: Path) -> None:
@@ -366,7 +366,23 @@ def test_expired_urgent_delivery_is_not_reminded(tmp_path: Path) -> None:
     with _db(store) as conn:
         conn.execute("update messages set created = ?", (_hours_ago(3),))
 
-    assert store.remind(b) == 0
+    assert store.remind(b) == []
+
+
+def test_remind_counts_only_what_fits(pair: tuple[Store, Identity, Identity]) -> None:
+    store, a, b = pair
+    address = store.touch(b)
+    first = _send(store, a, "one", to=address, urgent=True)
+    _send(store, a, "two", to=address, urgent=True)
+    store.notify(b)
+
+    cut = store.remind(b, max_chars=1)
+    full = store.remind(b)
+    again = store.remind(b)
+
+    assert [m["id"] for m in cut] == [first["id"]]
+    assert [m["body"] for m in full] == ["one", "two"]
+    assert [m["body"] for m in again] == ["two"]
 
 
 def test_two_stores_on_one_vault_share_messages(tmp_path: Path) -> None:

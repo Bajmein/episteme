@@ -4,6 +4,10 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+### Corregido
+
+- El recordatorio de un mensaje urgente sin cerrar (en el `Stop` de Claude Code y agy y el `agentStop` de Copilot CLI) trae su id, su remitente y su cuerpo, y cómo cerrarlo (`send` con `reply_to` o `done`). Antes pedía llamar a `messages(action="inbox")`, que salía vacío porque el mensaje ya estaba leído (#144).
+
 ## [0.32.0] - 2026-12-03
 
 ### Cambiado

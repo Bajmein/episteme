@@ -198,7 +198,7 @@ async def test_stop_reminds_an_open_urgent_message_twice(vault: Path) -> None:
     async with peer(vault, "claude-code") as b, peer(vault, "agy-test", AGY_META) as a:
         await b.hook("UserPromptSubmit", prompt="hi")
         target = (await a.ok("messages", action="who"))["sessions"][0]["address"]
-        await a.ok("messages", action="send", to=target, body="now", urgent=True)
+        sent = await a.ok("messages", action="send", to=target, body="now", urgent=True)
         first = json.loads(await b.hook("Stop"))
         second = json.loads(await b.hook("Stop"))
         third = json.loads(await b.hook("Stop"))
@@ -206,7 +206,9 @@ async def test_stop_reminds_an_open_urgent_message_twice(vault: Path) -> None:
 
     assert first["hookSpecificOutput"]["hookEventName"] == "Stop"
     assert "1 new (1 urgent)" in first["hookSpecificOutput"]["additionalContext"]
-    assert "still open" in second["hookSpecificOutput"]["additionalContext"]
+    reminder = second["hookSpecificOutput"]["additionalContext"]
+    assert "still open" in reminder
+    assert f"[{sent['id']}] from " in reminder and ": now" in reminder
     assert "still open" in third["hookSpecificOutput"]["additionalContext"]
     assert fourth == ""
 

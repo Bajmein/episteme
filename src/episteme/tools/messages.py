@@ -277,11 +277,16 @@ def _bodies_text(items: list[dict[str, Any]], address: str, more: int) -> str:
     return "\n".join(lines)
 
 
-def _reminder_text(address: str) -> str:
-    return (
-        f"episteme · messages: an urgent message for {address} is still open. "
-        'Call messages(action="inbox"), answer it and mark it done.'
+def _reminder_text(items: list[dict[str, Any]], address: str) -> str:
+    """The open urgent messages again, with their bodies and how to close them."""
+    lines = [f"episteme · messages: urgent message(s) for {address} still open (not done):"]
+    lines += [f"[{item['id']}] from {item['from']} (urgent): {item['body']}" for item in items]
+    ids = ", ".join(str(item["id"]) for item in items)
+    lines.append(
+        f'Answer it and mark it done: messages(action="send", reply_to={items[0]["id"]}, '
+        f'body=...) or messages(action="done", ids=[{ids}]).'
     )
+    return "\n".join(lines)
 
 
 def _is_human_prompt(call: HookCall) -> bool:
@@ -314,12 +319,15 @@ def _stop_reminder(store: Store, who: Identity, call: HookCall) -> str:
     """On ``Stop`` with no new message, the reminder for an open urgent one (or ``""``)."""
     if call.hook_event != "Stop":
         return ""
-    return _reminder_text(store.touch(who)) if _remind(store, who) else ""
+    items = _remind(store, who)
+    return _reminder_text(items, store.touch(who)) if items else ""
 
 
-def _remind(store: Store, who: Identity) -> bool:
-    """Count a Stop turn; True when an open urgent message deserves a reminder."""
-    return store.count_agent_turn(who) <= MAX_REMINDER_TURNS and store.remind(who) > 0
+def _remind(store: Store, who: Identity) -> list[dict[str, Any]]:
+    """Count a Stop turn; the open urgent messages that deserve a reminder."""
+    if store.count_agent_turn(who) > MAX_REMINDER_TURNS:
+        return []
+    return store.remind(who, max_chars=BODIES_MAX)
 
 
 def deliver(engine: Engine, store: Store | None, call: HookCall) -> str:
