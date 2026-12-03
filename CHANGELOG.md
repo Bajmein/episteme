@@ -7,6 +7,7 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 ### Corregido
 
 - El recordatorio de un mensaje urgente sin cerrar (en el `Stop` de Claude Code y agy y el `agentStop` de Copilot CLI) trae su id, su remitente y su cuerpo, y cómo cerrarlo (`send` con `reply_to` o `done`). Antes pedía llamar a `messages(action="inbox")`, que salía vacío porque el mensaje ya estaba leído (#144).
+- En Copilot CLI el cuerpo de un mensaje urgente (y la bienvenida o el recall cuando coincidían con un aviso) se perdía: el hook escribía dos objetos JSON y Copilot solo lee el primero. Ahora escribe uno solo, con el aviso al principio del contexto. En agy, el aviso (que agy pinta en rojo) lleva el prefijo «episteme · aviso:». La copia del hook de cada proyecto la pone al día la sincronización al abrir Claude Code (#144).
 
 ## [0.32.0] - 2026-12-03
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import sqlite3
@@ -19,6 +20,10 @@ from episteme.vault import Messages
 
 ROOT = Path(__file__).parents[1]
 SCRIPT = ROOT / "plugin" / "hooks" / "episteme-hook.py"
+_SPEC = importlib.util.spec_from_file_location("episteme_hook", SCRIPT)
+assert _SPEC and _SPEC.loader
+HOOK = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(HOOK)
 CONFIG = {"agy": ".agents/mcp_config.json", "copilot": ".github/mcp.json"}
 LONG_PROMPT = "how do we configure serena with ty in this project?"
 INSTALLED = json.loads((ROOT / "plugin" / ".claude-plugin" / "plugin.json").read_text("utf-8"))[
@@ -249,18 +254,22 @@ def test_a_stale_cache_asks_the_repo_again(tags, _no_network: Path) -> None:
     assert json.loads((_no_network / "update.json").read_text("utf-8"))["latest"] == "v9.0.0"
 
 
-def test_copilot_prints_a_progress_line_before_the_welcome(
+def test_copilot_puts_the_notice_at_the_head_of_the_welcome(
     tmp_path: Path, vault: Path, tags
 ) -> None:
     project = _project(tmp_path, vault, "copilot")
     tags("v9.0.0")
 
-    first, second = _run_raw("copilot", "sessionStart", _copilot(project), project).splitlines()
+    out = json.loads(_run_raw("copilot", "sessionStart", _copilot(project), project))
 
-    progress = json.loads(first)
-    assert progress["type"] == "progress"
-    assert progress["message"].startswith("episteme v9.0.0 disponible (tienes v")
-    assert json.loads(second)["additionalContext"].startswith("episteme · welcome\n")
+    assert "type" not in out
+    notice, welcome = out["additionalContext"].split("\n", 1)
+    assert notice.startswith("episteme · aviso: episteme v9.0.0 disponible (tienes v")
+    assert welcome.startswith("episteme · welcome\n")
+    # with nothing to carry it, a progress; next to a block, the reason stays as is
+    assert json.loads(HOOK.render("copilot", {}, "hi")) == {"type": "progress", "message": "hi"}
+    block = {"decision": "block", "reason": "r"}
+    assert json.loads(HOOK.render("copilot", block, "hi")) == block
 
 
 def test_copilot_task_context_carries_no_notice(tmp_path: Path, vault: Path, tags) -> None:
@@ -301,7 +310,7 @@ def test_agy_shows_the_notice_as_an_error_step_only_when_interactive(
     assert steps[0]["systemMessage"]["systemMessage"].startswith("episteme · welcome\n")
     errors = [s["errorMessage"]["userMessage"] for s in steps if "errorMessage" in s]
     assert errors == ([errors[0]] if shown else [])
-    assert not shown or errors[0].startswith("episteme v9.0.0 disponible")
+    assert not shown or errors[0].startswith("episteme · aviso: episteme v9.0.0 disponible")
 
 
 def test_agy_without_an_agy_parent_gets_no_notice(tmp_path: Path, vault: Path, tags) -> None:
@@ -629,7 +638,7 @@ def test_agy_pre_invocation_delivers_a_pending_message_with_a_visible_line(
 
     out = _answer(_agy_hook(tmp_path, "PreInvocation", _pre_invocation(project), *flags))
 
-    line = {"errorMessage": {"userMessage": f"› Message from {sender} (urgent)"}}
+    line = {"errorMessage": {"userMessage": f"episteme · aviso: › Message from {sender} (urgent)"}}
     notice = {"systemMessage": {"systemMessage": _notice(address, sender, urgent=True)}}
     assert out == {"injectSteps": [notice, line] if shown else [notice]}
     assert _states(vault) == ["notified"]
@@ -852,12 +861,13 @@ def test_copilot_delivers_the_full_body_of_a_pending_message(
     vault: Path, store: Store, copilot_project: Path, event: str
 ) -> None:
     sender, address = store.touch(SENDER), store.touch(COPILOT)
-    store.send(SENDER, "ping", Route(to=address))
+    store.send(SENDER, "ping", Route(to=address, urgent=True))
 
     lines = _copilot_hook(event, copilot_project)
 
-    progress = {"type": "progress", "message": f"› Message from {sender}"}
-    assert lines == [progress, {"additionalContext": _bodies(address, sender, "ping")}]
+    line = f"episteme · aviso: › Message from {sender}"
+    body = _bodies(address, sender, "ping", " (urgent)")
+    assert lines == [{"additionalContext": f"{line}\n{body}"}]  # one object: Copilot reads one
     assert _states(vault) == ["read"]
 
 
