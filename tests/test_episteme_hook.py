@@ -368,8 +368,12 @@ def _register(tmp_path: Path, vault: Path) -> Path:
     return project
 
 
-def _waiter(tmp_path: Path, project: Path) -> subprocess.Popen[str]:
-    env = {**os.environ, "CLAUDE_CONFIG_DIR": str(tmp_path / ".claude-test")}
+def _waiter(tmp_path: Path, project: Path, entrypoint: str = "cli") -> subprocess.Popen[str]:
+    env = {
+        **os.environ,
+        "CLAUDE_CONFIG_DIR": str(tmp_path / ".claude-test"),
+        "CLAUDE_CODE_ENTRYPOINT": entrypoint,
+    }
     command = [sys.executable, "-I", str(SCRIPT), "--client", "claude", "--event", "Stop", "--wait"]
     proc = subprocess.Popen(  # nosec B603: fixed interpreter and script
         command,
@@ -446,6 +450,22 @@ def test_waiter_exits_2_at_once_when_a_delivery_was_already_pending(
     _, stderr = waiter.communicate(timeout=WAIT_SECONDS)
 
     assert waiter.returncode == 2 and " 1 new for " in stderr and "urgent" not in stderr
+
+
+@POSIX_ONLY
+def test_waiter_exits_0_at_once_in_a_headless_session(
+    tmp_path: Path, vault: Path, messages_project: Path, store: Store
+) -> None:
+    address = store.touch(RECEIVER)
+    store.send(SENDER, "ping", Route(to=address))
+
+    waiter = _waiter(tmp_path, messages_project, entrypoint="sdk-cli")
+    stdout, stderr = waiter.communicate(timeout=WAIT_SECONDS)
+
+    assert (waiter.returncode, stdout, stderr) == (0, "", "")
+    assert _states(vault) == ["pending"]
+    with closing(sqlite3.connect(_database(vault))) as conn:
+        assert conn.execute("select count(*) from waiters").fetchone()[0] == 0
 
 
 @POSIX_ONLY
