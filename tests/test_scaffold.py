@@ -196,15 +196,6 @@ PYTHON_CALLS = [
     _call("Grep", pattern="x", glob="*.py"),
     _call("Grep", pattern="x", path="a.pyi"),
     _call("Grep", pattern="x", path="src/pkg"),
-    _call("Bash", command="grep -rn x src/"),
-    _call("Bash", command="grep -n x tests/test_a.py"),
-    _call("Bash", command="grep -rn x --include=*.py ."),
-    _call("Bash", command="rg -g '*.py' x"),
-    _call("Bash", command="rg -t py x"),
-    _call("Bash", command="rg --type=py x"),
-    _call("Bash", command="grep -rn x src tests"),
-    _call("Bash", command="grep -n x src/pkg/mod.py"),
-    _call("Bash", command="cat > a.py <<'EOF'\nx\nEOF"),
 ]
 OTHER_CALLS = [
     _call("Read", file_path="/p/README.md"),
@@ -270,7 +261,7 @@ def _fake_serena_hooks(tmp_path: Path) -> tuple[dict, Path]:
 @pytest.mark.skipif(sys.platform == "win32", reason="the fake serena-hooks is a sh script")
 def test_remind_skips_serena_hooks_for_a_non_python_call(tmp_path: Path) -> None:
     env, marker = _fake_serena_hooks(tmp_path)
-    event = json.dumps(_call("Bash", command="grep -n x README.md"))
+    event = json.dumps(_call("Grep", pattern="x", glob="*.md"))
 
     done = _run_hook("python-serena.py", "remind", stdin=event, env=env, cwd=tmp_path)
 
@@ -281,7 +272,7 @@ def test_remind_skips_serena_hooks_for_a_non_python_call(tmp_path: Path) -> None
 @pytest.mark.skipif(sys.platform == "win32", reason="the fake serena-hooks is a sh script")
 def test_remind_forwards_a_python_call_and_its_result(tmp_path: Path) -> None:
     env, marker = _fake_serena_hooks(tmp_path)
-    event = _call("Bash", command="grep -rn x src/")
+    event = _call("Grep", pattern="x", path="src/pkg")
 
     done = _run_hook("python-serena.py", "remind", stdin=json.dumps(event), env=env, cwd=tmp_path)
 
@@ -297,7 +288,7 @@ def test_serena_python_settings_route_remind_through_the_hook() -> None:
     )
     first = settings["hooks"]["PreToolUse"][0]
 
-    assert first["matcher"] == ""
+    assert first["matcher"] == "Grep|Read|mcp__serena__.*"
     assert first["hooks"][0]["command"] == (
         'uv run --no-project python -I '
         '"$CLAUDE_PROJECT_DIR/.claude/hooks/python-serena.py" remind'

@@ -60,4 +60,5 @@ Cada hallazgo se informa con su evidencia: `ruta:línea` del archivo y `ruta:lí
 
 - Si hay `.claude/hooks/doc-review.py`: la marca de `README.md` y `CLAUDE.md` existe y su sha está en la historia.
 - Los hooks registrados en `.claude/settings.local.json` existen y arrancan (`uv run --no-project python -I <hook> < /dev/null` sale con 0). Un hook registrado con `python3` está desactualizado: señálalo y propón el cambio, sin migrar solo.
+- El hook `remind` registrado no tiene `matcher` vacío ni que incluya `Bash`: con eso frena el Bash de `/steward`. Si lo tiene, propón `Grep|Read|mcp__serena__.*` sin migrarlo solo: las copias ya instaladas no se actualizan solas.
 - `CLAUDE.local.md` tiene una fila por cada pieza local, y cada pieza está en `.git/info/exclude`.
