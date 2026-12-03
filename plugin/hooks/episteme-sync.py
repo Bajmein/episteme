@@ -39,7 +39,7 @@ import re
 import shutil
 import subprocess  # nosec B404
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -88,8 +88,10 @@ def _json(path: Path) -> Any:
 
 
 def _json_or_empty(path: Path) -> dict[str, Any]:
-    """The JSON object in ``path``, or {} when the file is missing."""
-    return _json(path) if path.is_file() else {}
+    """The JSON object in ``path``, or {} when the file is missing or blank."""
+    if not path.is_file() or not path.read_text(encoding="utf-8").strip():
+        return {}
+    return _json(path)
 
 
 def _dump(data: Any) -> str:
@@ -143,7 +145,12 @@ def sync_agy(report: Report, root: Path) -> None:
     _put_json(report, hooks, {**_json_or_empty(hooks), **_json(AGY_TEMPLATE)})
     _eager_tools(report, agents / "mcp_config.json")
     global_config = Path.home() / ".gemini" / "config" / "mcp_config.json"
-    if global_config.is_file() and "episteme" in _json(global_config).get("mcpServers", {}):
+    try:  # only a notice: a broken global file must not stop the project
+        servers = _json_or_empty(global_config).get("mcpServers", {})
+    except ValueError as exc:
+        report.warn(f"{global_config}: {type(exc).__name__}: {exc}")
+        return
+    if "episteme" in servers:
         report.warn(f"{global_config} define episteme y tapa el de {root} (quítalo)")
 
 
@@ -296,14 +303,20 @@ def _add_permissions(settings: dict[str, Any], template: dict[str, Any]) -> None
 def sync_project(root: Path, check: bool = False) -> Report:
     """Bring one project's episteme config up to date (files only, never global)."""
     report = Report(check=check)
-    if has_agy(root):
-        sync_agy(report, root)
-    if has_copilot(root):
-        sync_copilot(report, root)
+    _part(report, root, "agy", lambda: has_agy(root) and sync_agy(report, root))
+    _part(report, root, "copilot", lambda: has_copilot(root) and sync_copilot(report, root))
     for name in SETTINGS:
-        if has_claude(root / name):
-            sync_claude(report, root / name)
+        path = root / name
+        _part(report, root, name, lambda path=path: has_claude(path) and sync_claude(report, path))
     return report
+
+
+def _part(report: Report, root: Path, label: str, run: Callable[[], object]) -> None:
+    """Run one part of ``sync_project``; a failure is a warning and the other parts go on."""
+    try:
+        run()
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        report.warn(f"{root} ({label}): {type(exc).__name__}: {exc}")
 
 
 def walk(root: Path, depth: int = 0) -> Iterator[Path]:
@@ -346,6 +359,8 @@ def _command(*args: str) -> subprocess.CompletedProcess[str] | None:
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=TIMEOUT,
             check=False,
         )
@@ -426,6 +441,9 @@ def main() -> int:
     parser.add_argument("--global", dest="with_global", action="store_true")
     parser.add_argument("--check", action="store_true")
     opts = parser.parse_args()
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if reconfigure:  # a cp1252 console must not fail on "→"
+        reconfigure(errors="replace")
     report = Report(check=opts.check)
     for root in opts.project:
         sync_safely(report, root.resolve())

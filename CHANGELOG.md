@@ -6,6 +6,7 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ### Corregido
 
+- `episteme-sync.py`: un `mcp_config.json` global de agy vacío o inválido ya no corta la puesta al día del proyecto (antes, en Windows, se saltaba la parte de Claude Code). Un fallo en una parte (agy, Copilot o Claude Code) es un aviso y no frena a las demás, y el resumen cuenta lo que sí cambió (#166).
 - En Claude Code, el hook conserva el contexto de su respuesta cuando muestra un aviso, en vez de reemplazarlo. Hoy ningún evento trae las dos cosas a la vez: es una salvaguarda (#161).
 
 ### Cambiado
