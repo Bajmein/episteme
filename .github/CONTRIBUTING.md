@@ -18,7 +18,7 @@ Los mismos comandos que corre el CI, todos en verde:
 ```sh
 uv run ruff check
 uv run ty check
-uv run pytest
+uv run pytest -n auto
 uv run bandit -c pyproject.toml -r src scripts plugin plugin-docs -q
 uv run vulture
 uv run deptry .

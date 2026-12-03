@@ -6,12 +6,23 @@ Servidor MCP en Python que sirve un vault Markdown compatible con Obsidian (docu
 
 ```sh
 uv sync                                  # dependencias solo con uv (uv add), nunca pip
-uv run ruff check && uv run pytest       # antes de cada commit
+uv run ruff check && uv run pytest -n auto   # antes de cada commit (un archivo o un test suelto, sin -n)
 uv run ty check                          # job lint del CI: si tocas tipos
 uv run bandit -c pyproject.toml -r src scripts plugin plugin-docs -q
 uv run vulture && uv run deptry .        # si borras código o cambias dependencias
 uv run zizmor .github/workflows          # si tocas .github/workflows
 ```
+
+| Cambias | Corres |
+|---|---|
+| Python de `src/`, `scripts/`, `plugin/` o `tests/` | `ruff check`, `ty check`, `pytest -n auto`, `bandit` |
+| Borras código | lo anterior + `vulture` |
+| `pyproject.toml` o `uv.lock` | lo anterior + `deptry .` |
+| `.github/workflows/` | `zizmor` |
+| Solo Markdown o `docs/` | nada local (el CI salta `test`, pero `lint` corre siempre) |
+| Tipos | `ty check` |
+
+Sin `ruff format`.
 
 Python: el paquete pide `>=3.14` (`requires-python`, ruff `py314`); aquí y en el CI, 3.15 (`.python-version`).
 
