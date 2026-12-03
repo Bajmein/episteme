@@ -8,10 +8,11 @@
 Each part is synced only when the project already has it:
 
 - agy (``.agents/hooks/episteme-hook.py`` or ``episteme`` in ``.agents/hooks.json``): the hook
-  copy, the ``episteme`` key of ``.agents/hooks.json`` (``skills/agy/hooks.json``) and
-  ``eager`` on five tools of ``.agents/mcp_config.json``, whose command and args stay.
+  copies (``episteme-hook.py`` and ``episteme-messages.py``), the ``episteme`` key of
+  ``.agents/hooks.json`` (``skills/agy/hooks.json``) and ``eager`` on five tools of
+  ``.agents/mcp_config.json``, whose command and args stay.
 - Copilot CLI (``.github/hooks/episteme-hook.py`` or ``.github/hooks/episteme.json``): the
-  hook copy, ``.github/hooks/episteme.json`` (``skills/copilot/episteme.json``) and the rule
+  hook copies, ``.github/hooks/episteme.json`` (``skills/copilot/episteme.json``) and the rule
   ``.github/instructions/episteme.instructions.md`` (``rules/AGENTS.md``). Copilot ignores
   ``.github/mcp.json`` when the root has a ``.mcp.json``: an untracked ``.mcp.json`` gains
   ``episteme`` (and ``disabledMcpjsonServers`` in ``.claude/settings.local.json``, so Claude
@@ -45,6 +46,7 @@ from typing import Any
 
 PLUGIN = Path(__file__).resolve().parents[1]
 HOOK = PLUGIN / "hooks" / "episteme-hook.py"
+MESSAGES = PLUGIN / "hooks" / "episteme-messages.py"  # loaded by the hook: copied with it
 SETTINGS_TEMPLATE = PLUGIN / "skills" / "setup" / "settings.json"
 AGY_TEMPLATE = PLUGIN / "skills" / "agy" / "hooks.json"
 COPILOT_TEMPLATE = PLUGIN / "skills" / "copilot" / "episteme.json"
@@ -117,9 +119,10 @@ def _put_json(report: Report, path: Path, data: Any, backup: bool = False) -> No
     _put(report, path, _dump(data), backup)
 
 
-def _copy_hook(report: Report, target: Path) -> None:
-    text = HOOK.read_text(encoding="utf-8")
-    _put(report, target, text)
+def _copy_hook(report: Report, folder: Path) -> None:
+    """Copy ``episteme-hook.py`` and its ``episteme-messages.py`` into ``folder``."""
+    for source in (MESSAGES, HOOK):  # the module first: a new hook never runs without it
+        _put(report, folder / source.name, source.read_text(encoding="utf-8"))
 
 
 # agy
@@ -135,7 +138,7 @@ def has_agy(root: Path) -> bool:
 def sync_agy(report: Report, root: Path) -> None:
     """The hook copy, the ``episteme`` hooks and the eager tools of agy's project config."""
     agents = root / ".agents"
-    _copy_hook(report, agents / "hooks" / "episteme-hook.py")
+    _copy_hook(report, agents / "hooks")
     hooks = agents / "hooks.json"
     _put_json(report, hooks, {**_json_or_empty(hooks), **_json(AGY_TEMPLATE)})
     _eager_tools(report, agents / "mcp_config.json")
@@ -167,7 +170,7 @@ def has_copilot(root: Path) -> bool:
 def sync_copilot(report: Report, root: Path) -> None:
     """The hook copy, its ``episteme.json``, the rule and the ``.mcp.json`` that Copilot reads."""
     github = root / ".github"
-    _copy_hook(report, github / "hooks" / "episteme-hook.py")
+    _copy_hook(report, github / "hooks")
     _put(report, github / "hooks" / "episteme.json", COPILOT_TEMPLATE.read_text(encoding="utf-8"))
     rule = RULE_HEADER + RULE.read_text(encoding="utf-8")
     _put(report, github / "instructions" / "episteme.instructions.md", rule)

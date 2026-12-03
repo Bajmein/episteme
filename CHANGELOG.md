@@ -4,6 +4,10 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+### Cambiado
+
+- La mensajería del hook de agy, Copilot CLI y Claude Code va en un archivo aparte, `plugin/hooks/episteme-messages.py`, que `episteme-hook.py` carga desde su misma carpeta (#147). `/episteme:agy`, `/episteme:copilot` y la puesta al día al abrir Claude Code copian los dos archivos; una copia vieja que solo tiene `episteme-hook.py` recibe el segundo en la siguiente puesta al día. El comportamiento no cambia.
+
 ## [0.31.1] - 2026-12-03
 
 ### Corregido
