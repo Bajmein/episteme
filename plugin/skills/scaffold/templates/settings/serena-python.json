@@ -16,7 +16,7 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "",
+        "matcher": "Grep|Read|mcp__serena__.*",
         "hooks": [
           {
             "type": "command",

@@ -4,6 +4,10 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+### Corregido
+
+- El hook `remind` que instala `/episteme:scaffold` (módulo serena-python) ya no intercepta Bash, así que `/steward` arranca; el `matcher` de la plantilla pasa a `Grep|Read|mcp__serena__.*` y se borra el código de Bash que quedó muerto. La auditoría detecta en los proyectos ya instalados un `remind` con matcher vacío o con `Bash` (#141).
+
 ## [0.31.1] - 2026-12-03
 
 ### Corregido
