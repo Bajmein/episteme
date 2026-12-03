@@ -17,8 +17,10 @@ format.
 
 At session start it also tells the person when a newer release is out: the last ``v*`` tag
 of the repo (``git ls-remote``, https and then ssh, cached a day in
-``~/.cache/episteme/update.json``) against the installed version. Copilot shows it as a
-``progress`` line, agy as an ``errorMessage`` step (only interactive: never with ``-p``),
+``~/.cache/episteme/update.json``) against the installed version. Copilot gets it at the head of
+the welcome's ``additionalContext`` (one JSON object: Copilot reads only the first), agy
+as an ``errorMessage`` step (only interactive: never with ``-p``), both prefixed
+``episteme · aviso:``,
 and Claude Code (``--client claude``, registered by the plugin's ``hooks.json``) as a
 green ``systemMessage``; with ``claude`` the server is not started. The hint after the
 notice comes from ``EPISTEME_UPDATE_HINT``.
@@ -94,6 +96,7 @@ COPILOT_HEADLESS_PREFIXES = ("--prompt=",)
 STOP_EVENTS = {"agy": "Stop", "copilot": "agentStop"}
 ANCESTORS = 8  # processes walked up looking for agy
 NOTICE_STYLE = "\x1b[1;32m"
+NOTICE_PREFIX = "episteme · aviso: "  # agy shows errorMessage in red: say it is not a failure
 NOTICE_RESET = "\x1b[0m"
 
 
@@ -503,11 +506,21 @@ def render(client: str, out: dict[str, Any], notice: str) -> str:
     if client == "claude":
         painted = notice if os.environ.get("NO_COLOR") else f"{NOTICE_STYLE}{notice}{NOTICE_RESET}"
         return json.dumps({"systemMessage": painted}, ensure_ascii=False)
-    if client == "copilot":  # a display-only line before the answer
-        progress = json.dumps({"type": "progress", "message": notice}, ensure_ascii=False)
-        return f"{progress}\n{json.dumps(out, ensure_ascii=False)}"
-    steps = [*out.get("injectSteps", []), {"errorMessage": {"userMessage": notice}}]
+    if client == "copilot":
+        return json.dumps(_copilot_answer(out, notice), ensure_ascii=False)
+    steps = [*out.get("injectSteps", []), {"errorMessage": {"userMessage": NOTICE_PREFIX + notice}}]
     return json.dumps({**out, "injectSteps": steps}, ensure_ascii=False)
+
+
+def _copilot_answer(out: dict[str, Any], notice: str) -> dict[str, Any]:
+    """One JSON object: Copilot reads only the first, and drops a ``progress`` one's context.
+
+    The notice rides at the head of the context when there is one; with no answer it is a
+    display-only ``progress``; next to a ``block`` it is dropped so ``reason`` stays as is.
+    """
+    if context := out.get("additionalContext"):
+        return {**out, "additionalContext": f"{NOTICE_PREFIX}{notice}\n{context}"}
+    return out or {"type": "progress", "message": notice}
 
 
 def _wait_main() -> int:
