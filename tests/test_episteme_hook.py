@@ -773,7 +773,7 @@ def test_agy_stop_takes_a_pending_message_at_once_with_wait_0(
 def test_agy_stop_reminds_an_open_urgent_message_at_most_twice(
     tmp_path: Path, vault: Path, store: Store
 ) -> None:
-    project = _agy_messages(tmp_path, vault)
+    project = _agy_messages(tmp_path, vault, wait=1)
     store.touch(SENDER)
     address = store.touch(AGY)
     store.send(SENDER, "urgent", Route(to=address, urgent=True))
