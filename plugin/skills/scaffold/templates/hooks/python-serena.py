@@ -51,7 +51,7 @@ TY_TIMEOUT_SECONDS = 60
 REMIND = ("serena-hooks", "remind", "--client=claude-code")
 REMIND_TIMEOUT_SECONDS = 10
 PY_DIRS = ("src", "tests", "scripts")
-FILE_TOOLS = ("Read", "Edit", "MultiEdit", "Write", "NotebookEdit")
+FILE_TOOLS = ("Read",)
 
 READ_HINT = (
     "Python file {rel}: prefer Serena over a whole-file Read. Start with "

@@ -112,6 +112,26 @@ def test_module_settings_are_json_with_hooks(name: str) -> None:
     assert settings["hooks"]
 
 
+@pytest.mark.parametrize("name", ["serena-python", "session-brief", "doc-review"])
+def test_module_settings_commands_name_an_existing_hook(name: str) -> None:
+    settings = json.loads((TEMPLATES / "settings" / f"{name}.json").read_text(encoding="utf-8"))
+    commands = [
+        hook["command"]
+        for groups in settings["hooks"].values()
+        for group in groups
+        for hook in group["hooks"]
+    ]
+
+    prefix = 'uv run --no-project python -I "$CLAUDE_PROJECT_DIR/.claude/hooks/'
+    # Some hooks run an installed CLI (serena-hooks) instead of a copied script.
+    scripts = [command for command in commands if not command.startswith("serena-hooks ")]
+
+    assert scripts
+    for command in scripts:
+        assert command.startswith(prefix), command
+        assert (HOOKS / command.removeprefix(prefix).split('"')[0]).is_file(), command
+
+
 def test_gitignore_has_a_block_per_stack() -> None:
     reference = (SKILL / "referencia" / "stacks.md").read_text(encoding="utf-8")
     stacks = set(re.findall(r"# stack: ([\w-]+)", reference))
@@ -188,10 +208,6 @@ def _make_project_dirs(root: Path) -> None:
 PYTHON_CALLS = [
     _call("mcp__serena__find_symbol", name_path="x"),
     _call("Read", file_path="/p/a.py"),
-    _call("Edit", file_path="/p/a.pyi"),
-    _call("MultiEdit", file_path="a.py"),
-    _call("Write", file_path="a.py"),
-    _call("NotebookEdit", file_path="a.py"),
     _call("Grep", pattern="x", type="py"),
     _call("Grep", pattern="x", glob="*.py"),
     _call("Grep", pattern="x", path="a.pyi"),
@@ -200,6 +216,7 @@ PYTHON_CALLS = [
 OTHER_CALLS = [
     _call("Read", file_path="/p/README.md"),
     _call("Edit", file_path="/p/a.json"),
+    _call("Edit", file_path="/p/a.py"),
     _call("Grep", pattern="x", glob="*.md"),
     _call("Grep", pattern="x", path="docs"),
     _call("Grep", pattern="x"),
