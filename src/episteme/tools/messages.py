@@ -131,7 +131,10 @@ _ACTIONS: dict[str, Callable[[Store, Identity, dict[str, Any]], Any]] = {
     SEND: _send,
     INBOX: lambda store, who, args: {"messages": store.inbox(who)},
     DONE: _done,
-    WHO: lambda store, who, args: {"sessions": store.who(who, args["project"]), "you": who.prefix},
+    WHO: lambda store, who, args: {
+        "sessions": store.who(who, args["project"]),
+        "you": store.touch(who),
+    },
     SENT: lambda store, who, args: {"messages": store.sent(who)},
 }
 
@@ -184,8 +187,9 @@ def _register_messages(server: MCPServer, engine: Engine, store: Store) -> None:
         expires after [messages] expire_hours. Never put secrets in a message.
 
         action="who" lists the sessions you can reach (optional project): {"sessions":
-        [{"address", "project", "last_seen"}], "you"}. action="send" with to (an address or
-        project:<name>) or reply_to, body and optional urgent returns {"id", "recipients"}.
+        [{"address", "project", "last_seen"}], "you": your full address}.
+        action="send" with to (an address or project:<name>) or reply_to, body and
+        optional urgent returns {"id", "recipients"}.
         action="inbox" returns your unread messages, urgent first, with their full body:
         {"messages": [{"id", "from", "to", "thread", "urgent", "body", "created"}]}; they
         become read. action="done" with ids marks messages attended: {"done": [ids]}.

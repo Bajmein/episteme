@@ -6,6 +6,7 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ### Cambiado
 
+- `messages(action="who")` devuelve en `you` la dirección completa de la sesión (`<cliente>.<proyecto>.<id>`), lista para que otra sesión la use en `to`; antes daba solo el prefijo del cliente (#160).
 - El hook `remind` que genera `/episteme:scaffold` en `python-serena.py` solo cuenta Read, Grep y las tools de Serena, como ya decía su matcher; antes también contaba Edit, MultiEdit, Write y NotebookEdit (#162).
 - `messages`: la dirección cambia con `claude-take` y con `/clear`, y los mensajes recibidos en la anterior hay que cerrarlos antes de cambiar (#160).
 
