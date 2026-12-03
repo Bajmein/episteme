@@ -112,6 +112,24 @@ def test_module_settings_are_json_with_hooks(name: str) -> None:
     assert settings["hooks"]
 
 
+@pytest.mark.parametrize("name", ["serena-python", "session-brief", "doc-review"])
+def test_module_settings_commands_name_an_existing_hook(name: str) -> None:
+    settings = json.loads((TEMPLATES / "settings" / f"{name}.json").read_text(encoding="utf-8"))
+    commands = [
+        hook["command"]
+        for groups in settings["hooks"].values()
+        for group in groups
+        for hook in group["hooks"]
+    ]
+
+    scripts = [re.search(r"/\.claude/hooks/([\w-]+\.py)", command) for command in commands]
+    # Some hooks run an installed CLI (serena-hooks) instead of a copied script.
+    names = [match.group(1) for match in scripts if match]
+
+    assert names or "serena-hooks" in " ".join(commands)
+    assert all((HOOKS / name).is_file() for name in names)
+
+
 def test_gitignore_has_a_block_per_stack() -> None:
     reference = (SKILL / "referencia" / "stacks.md").read_text(encoding="utf-8")
     stacks = set(re.findall(r"# stack: ([\w-]+)", reference))
