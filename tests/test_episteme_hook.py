@@ -856,17 +856,20 @@ def _bodies(address: str, sender: str, body: str, flag: str = "") -> str:
     return f"episteme · messages: delivered to {address}:\n[1] from {sender}{flag}: {body}"
 
 
-@pytest.mark.parametrize("event", ["userPromptSubmitted", "postToolUse"])
+@pytest.mark.parametrize(
+    ("event", "flag"),
+    [("userPromptSubmitted", ""), ("userPromptSubmitted", " (urgent)"), ("postToolUse", "")],
+)
 def test_copilot_delivers_the_full_body_of_a_pending_message(
-    vault: Path, store: Store, copilot_project: Path, event: str
+    vault: Path, store: Store, copilot_project: Path, event: str, flag: str
 ) -> None:
     sender, address = store.touch(SENDER), store.touch(COPILOT)
-    store.send(SENDER, "ping", Route(to=address, urgent=True))
+    store.send(SENDER, "ping", Route(to=address, urgent=bool(flag)))
 
     lines = _copilot_hook(event, copilot_project)
 
     line = f"episteme · aviso: › Message from {sender}"
-    body = _bodies(address, sender, "ping", " (urgent)")
+    body = _bodies(address, sender, "ping", flag)
     assert lines == [{"additionalContext": f"{line}\n{body}"}]  # one object: Copilot reads one
     assert _states(vault) == ["read"]
 
