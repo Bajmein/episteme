@@ -4,6 +4,8 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+## [0.33.0] - 2026-12-03
+
 ### Corregido
 
 - El recordatorio de un mensaje urgente sin cerrar (en el `Stop` de Claude Code y agy y el `agentStop` de Copilot CLI) trae su id, su remitente y su cuerpo, y cómo cerrarlo (`send` con `reply_to` o `done`). Antes pedía llamar a `messages(action="inbox")`, que salía vacío porque el mensaje ya estaba leído (#144).
@@ -587,7 +589,8 @@ Sin tag propio: salió dentro de `v0.3.3`.
 - Tools `search`, `read` y `links`; `remember` y `revise` con validación del esquema; `review` y `context`; los tools para hooks.
 - `scripts/migrate_omega.py` para migrar un export de OMEGA.
 
-[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.32.0...HEAD
+[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.33.0...HEAD
+[0.33.0]: https://github.com/Bajmein/episteme/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/Bajmein/episteme/compare/v0.31.1...v0.32.0
 [0.31.1]: https://github.com/Bajmein/episteme/compare/v0.31.0...v0.31.1
 [0.31.0]: https://github.com/Bajmein/episteme/compare/v0.30.0...v0.31.0
