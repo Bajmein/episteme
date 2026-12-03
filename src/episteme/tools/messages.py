@@ -196,10 +196,10 @@ def _register_messages(server: MCPServer, engine: Engine, store: Store) -> None:
         action="sent" returns your latest sent messages with the state of each delivery
         (pending, notified, read, done or expired).
 
-        An address belongs to one session of one account: moving the session to another
-        account (claude-take) or clearing it (/clear) gives a new address, and messages
-        received at the old one can no longer be answered or marked done. Close them with
-        done or reply_to first; afterwards who tells you the new address.
+        An address belongs to one session of one account: resuming the session from another
+        Claude Code account (another CLAUDE_CONFIG_DIR) or clearing it (/clear) gives a new address,
+        and messages received at the old one can no longer be answered or marked done.
+        Close them with done or reply_to first; afterwards who tells you the new address.
 
         More than 10 sends since the last human prompt are refused (invalid_argument): wait
         for the user. A client that does not identify its session cannot use this tool.
