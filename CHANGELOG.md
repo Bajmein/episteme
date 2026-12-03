@@ -4,6 +4,8 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+## [0.35.0] - 2026-12-03
+
 ### Cambiado
 
 - El extractor también arranca solo tras `/compact`: el hook del plugin despierta al modelo y, si `gate` ya dejó el estado en el resumen, el turno termina sin hacer nada (#137).
@@ -607,7 +609,8 @@ Sin tag propio: salió dentro de `v0.3.3`.
 - Tools `search`, `read` y `links`; `remember` y `revise` con validación del esquema; `review` y `context`; los tools para hooks.
 - `scripts/migrate_omega.py` para migrar un export de OMEGA.
 
-[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.34.0...HEAD
+[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.35.0...HEAD
+[0.35.0]: https://github.com/Bajmein/episteme/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/Bajmein/episteme/compare/v0.33.0...v0.34.0
 [0.33.0]: https://github.com/Bajmein/episteme/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/Bajmein/episteme/compare/v0.31.1...v0.32.0
