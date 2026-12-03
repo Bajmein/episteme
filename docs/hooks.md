@@ -162,7 +162,7 @@ La llamada queda en el registro de actividad con su nombre original.
 
 ## Después de compactar o de `/clear`
 
-No hay que hacer nada a mano: los tres hooks de `SessionStart` (`compact|clear`) corren solos, y tras `/clear` el hook propio del plugin (`plugin/hooks/`) despierta al modelo para que lance el extractor (ver [Estado de la sesión](sesion.md)). Tras `/clear`, `SessionEnd` (`clear`) ya anotó el transcript que se cerró. Tras compactar, `SessionStart` llega antes que `PostCompact`: el bloque `<estado-sesion>` del resumen (o el resumen, si no lo traía) se guarda como estado justo después.
+No hay que hacer nada a mano: los tres hooks de `SessionStart` (`compact|clear`) corren solos, y tras `/compact` o `/clear` el hook propio del plugin (`plugin/hooks/`) despierta al modelo para que lance el extractor (ver [Estado de la sesión](sesion.md)). Tras `/clear`, `SessionEnd` (`clear`) ya anotó el transcript que se cerró. Tras compactar, `SessionStart` llega antes que `PostCompact`: el bloque `<estado-sesion>` del resumen (o el resumen, si no lo traía) se guarda como estado justo después.
 
 | Qué vuelve | De dónde sale |
 |---|---|

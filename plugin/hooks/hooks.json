@@ -1,5 +1,5 @@
 {
-  "description": "Avisa al abrir sesión si hay una versión nueva de episteme, despierta a Claude tras /clear para que lance el extractor sin esperar al siguiente mensaje, espera mensajes de otros agentes al quedar ocioso (solo con [messages] activo) y aprueba el comando exacto del script del extractor.",
+  "description": "Avisa al abrir sesión si hay una versión nueva de episteme, despierta a Claude tras /compact o /clear para que lance el extractor sin esperar al siguiente mensaje, espera mensajes de otros agentes al quedar ocioso (solo con [messages] activo) y aprueba el comando exacto del script del extractor.",
   "hooks": {
     "SessionStart": [
       {
@@ -13,7 +13,7 @@
         ]
       },
       {
-        "matcher": "clear",
+        "matcher": "compact|clear",
         "hooks": [
           {
             "type": "command",
