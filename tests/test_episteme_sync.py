@@ -484,3 +484,52 @@ def test_global_check_installs_nothing(
 
     assert all(c[1:3] == ["plugin", "list"] for c in calls())
     assert "0.23.0" in out
+
+
+def _stale_claude_project(project: Path) -> Path:
+    settings = json.loads(json.dumps(TEMPLATE))
+    settings["hooks"]["PreToolUse"].pop(1)
+    return _write(project / ".claude" / "settings.local.json", settings)
+
+
+def test_a_blank_global_agy_config_does_not_stop_the_project(home: Path, project: Path) -> None:
+    _agy_project(project)
+    settings = _stale_claude_project(project)
+    before = settings.read_text(encoding="utf-8")
+    _write(home / ".gemini" / "config" / "mcp_config.json", "")
+
+    out = _sync(home, "--project", str(project))
+
+    assert (project / ".agents" / "hooks" / HOOK.name).read_bytes() == HOOK.read_bytes()
+    assert settings.read_text(encoding="utf-8") != before
+    assert "0 archivos cambiados" not in out
+    assert " 0 avisos" in out
+
+
+def test_an_invalid_global_agy_config_is_only_a_warning(home: Path, project: Path) -> None:
+    _agy_project(project)
+    settings = _stale_claude_project(project)
+    before = settings.read_text(encoding="utf-8")
+    _write(home / ".gemini" / "config" / "mcp_config.json", "{not json")
+
+    out = _sync(home, "--project", str(project))
+
+    assert settings.read_text(encoding="utf-8") != before
+    assert "aviso" in out
+    assert "1 avisos" in out
+
+
+def test_a_failing_part_keeps_its_changes_and_does_not_skip_the_next(
+    home: Path, project: Path
+) -> None:
+    _agy_project(project)
+    _write(project / ".agents" / "hooks.json", "{broken")
+    settings = _stale_claude_project(project)
+    before = settings.read_text(encoding="utf-8")
+
+    out = _sync(home, "--project", str(project))
+
+    assert (project / ".agents" / "hooks" / HOOK.name).read_bytes() == HOOK.read_bytes()
+    assert settings.read_text(encoding="utf-8") != before
+    assert "(agy)" in out
+    assert "0 archivos cambiados" not in out
