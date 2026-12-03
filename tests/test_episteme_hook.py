@@ -216,6 +216,15 @@ def test_claude_notice_is_plain_with_no_color_and_takes_the_hint_from_the_env(
     assert out == {"systemMessage": notice}
 
 
+def test_claude_notice_keeps_the_context_of_the_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NO_COLOR", "1")
+    welcome = {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "hi"}}
+
+    out = json.loads(HOOK.render("claude", welcome, NOTICE))
+
+    assert out == {**welcome, "systemMessage": NOTICE}
+
+
 @pytest.mark.parametrize("names", [(f"v{INSTALLED}",), ("v0.1.0",), ("vnext",), ()])
 def test_claude_stays_silent_when_up_to_date_or_the_tag_is_unreadable(tags, names) -> None:
     tags(*names)
@@ -642,6 +651,21 @@ def test_agy_pre_invocation_delivers_a_pending_message_with_a_visible_line(
     notice = {"systemMessage": {"systemMessage": _notice(address, sender, urgent=True)}}
     assert out == {"injectSteps": [notice, line] if shown else [notice]}
     assert _states(vault) == ["notified"]
+
+
+def test_agy_two_notices_go_in_one_error_step_with_one_prefix_and_no_metadata() -> None:
+    notice = HOOK._join("\n", "episteme v9.0.0 disponible", "› Message from a (urgent)")
+
+    steps = json.loads(HOOK.render("agy", {}, notice))["injectSteps"]
+
+    assert steps == [
+        {
+            "errorMessage": {
+                "userMessage": "episteme · aviso: episteme v9.0.0 disponible\n"
+                "› Message from a (urgent)"
+            }
+        }
+    ]
 
 
 def _agent_turns(vault: Path) -> int:

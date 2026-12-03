@@ -358,6 +358,41 @@ def test_an_old_agy_copy_without_the_messages_module_gains_it(home: Path, projec
     assert MESSAGES.name in out
 
 
+def test_an_old_copilot_copy_without_the_messages_module_gains_it(
+    home: Path, project: Path
+) -> None:
+    _copilot_project(project)
+    hooks = project / ".github" / "hooks"
+    assert not (hooks / MESSAGES.name).exists()
+
+    out = _sync(home, "--project", str(project))
+
+    assert (hooks / HOOK.name).read_bytes() == HOOK.read_bytes()
+    assert (hooks / MESSAGES.name).read_bytes() == MESSAGES.read_bytes()
+    assert MESSAGES.name in out
+
+
+def test_a_hook_copy_without_the_messages_module_says_so_on_stderr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CLAUDE_CODE_ENTRYPOINT", raising=False)
+    copy = tmp_path / "lone" / HOOK.name
+    copy.parent.mkdir()
+    copy.write_bytes(HOOK.read_bytes())
+
+    result = subprocess.run(  # nosec B603: fixed interpreter and script
+        [sys.executable, "-I", str(copy), "--client", "claude", "--wait"],
+        input="{}",
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    assert result.stderr.startswith("episteme-hook: episteme-messages: ")
+
+
 FAKE = """#!{python}
 import json, os, sys
 with open(os.environ["FAKE_LOG"], "a", encoding="utf-8") as log:
