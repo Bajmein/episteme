@@ -15,11 +15,11 @@ uv run zizmor .github/workflows          # si tocas .github/workflows
 
 | Cambias | Corres |
 |---|---|
-| Python de `src/`, `scripts/` o `plugin/` | `ruff check`, `ty check`, `pytest -n auto`, `bandit` |
+| Python de `src/`, `scripts/`, `plugin/` o `tests/` | `ruff check`, `ty check`, `pytest -n auto`, `bandit` |
 | Borras código | lo anterior + `vulture` |
 | `pyproject.toml` o `uv.lock` | lo anterior + `deptry .` |
 | `.github/workflows/` | `zizmor` |
-| Solo Markdown o `docs/` | nada local: el CI salta `test`, pero `lint` corre siempre |
+| Solo Markdown o `docs/` | nada local (el CI salta `test`, pero `lint` corre siempre) |
 | Tipos | `ty check` |
 
 Sin `ruff format`.

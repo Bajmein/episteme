@@ -20,14 +20,14 @@ Qué correr según lo que cambias:
 
 | Cambias | Corres |
 |---|---|
-| Python de `src/`, `scripts/` o `plugin/` | `ruff check`, `ty check`, `pytest -n auto`, `bandit` |
+| Python de `src/`, `scripts/`, `plugin/` o `tests/` | `ruff check`, `ty check`, `pytest -n auto`, `bandit` |
 | Borras código | lo anterior + `vulture` |
 | Dependencias (`pyproject.toml`, `uv.lock`) | lo anterior + `deptry .` |
 | `.github/workflows/` | `zizmor` |
-| Solo Markdown o `docs/` | nada local: el CI salta `test`, pero `lint` corre siempre |
+| Solo Markdown o `docs/` | nada local (el CI salta `test`, pero `lint` corre siempre) |
 | Tipos | `ty check` |
 
-`-n auto` va en los comandos y no en `addopts` de `pyproject.toml`: con `addopts`, `pdb` deja de funcionar y un test suelto arranca más lento (levanta los workers de xdist). `lint` corre siempre, también con solo Markdown: `zizmor` y `deptry` miran lo que no es Python, y `lint` y `test` son los checks obligatorios del ruleset de `main`. `ruff format` no se usa: reformatearía 57 de los 191 archivos.
+`-n auto` va en los comandos y no en `addopts` de `pyproject.toml`: con `addopts`, `pdb` deja de funcionar y un test suelto arranca más lento (levanta los workers de xdist). `lint` corre siempre, también con solo Markdown: `zizmor` y `deptry` miran lo que no es Python, y `lint` y `test` son los checks obligatorios del ruleset de `main`. `ruff format` no se usa: reformatearía decenas de archivos.
 
 Los tests copian `tests/fixtures/vault/` a un directorio temporal antes de escribir y arrancan el servidor por stdio con el cliente del SDK de MCP.
 
