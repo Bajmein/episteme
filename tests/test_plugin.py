@@ -141,6 +141,27 @@ def test_extractor_agent_frontmatter() -> None:
     )
 
 
+def test_extractor_digest_command_and_hook_share_the_digest_allow_prefix() -> None:
+    prefix = runpy.run_path(str(PLUGIN / "hooks" / "digest-allow.py"))["PREFIX"]
+    text = (PLUGIN / "agents" / "extractor.md").read_text(encoding="utf-8")
+    (block,) = re.findall(r"```bash\n(.*?)```", text, re.DOTALL)
+    hooks = _hook(_json(PLUGIN / "hooks" / "hooks.json"), "PreToolUse")
+    (hook,) = [h for h in hooks if "digest-allow.py" in h["command"]]
+
+    assert prefix + "${CLAUDE_PLUGIN_ROOT}/skills/sesion/scripts/transcript_digest.py" in block
+    assert hook["if"] == f"Bash({prefix}*)"
+    assert hook["command"].startswith(prefix)
+
+
+def test_extractor_writes_every_session_template_section() -> None:
+    from episteme.memory import TEMPLATES
+
+    text = (PLUGIN / "agents" / "extractor.md").read_text(encoding="utf-8")
+
+    for section in TEMPLATES["session"].sections:
+        assert f"## {section}`" in text
+
+
 def test_extractor_tools_are_a_yaml_list_for_agy() -> None:
     meta = _frontmatter(PLUGIN / "agents" / "extractor.md")
 

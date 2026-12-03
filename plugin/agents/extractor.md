@@ -27,8 +27,19 @@ Recibes un encargo de una línea: `desde=<fecha ISO o inicio> estado=<ruta o nue
    No corras ningún otro comando. Si sale `sin novedades`, responde eso y termina. Si sale con error, responde el error en una línea y termina. Si se niega el permiso, responde «permiso del script denegado: reinicia Claude Code tras actualizar el plugin, y quita las reglas `deny` o `ask` que cubran el comando» y termina.
    Si el encargo no trae `desde` o no es una fecha ISO, omite `--since`.
    Anota la línea `- hasta: <fecha>` de la cabecera del resumen: es hasta dónde leíste y la pasas al guardar.
-3. **Lee el estado y la plantilla**: `session(action="show", project=<proyecto>)` y `session(action="template")`.
-4. **Reescribe el estado entero** con las secciones de la plantilla:
+3. **Lee el estado**: `session(action="show", project=<proyecto>)`.
+4. **Reescribe el estado entero** con estas secciones, en este orden, cada una como `## <sección>`. Una sección sin contenido lleva «Nada.» y no se quita:
+   - `## Objetivo`: Qué se quiere lograr en esta sesión, en una o dos frases.
+   - `## Hecho (con evidencia)`: Cada ítem con su evidencia: test, comando o salida.
+   - `## En curso`: Lo que quedó a medias y en qué punto.
+   - `## Lo que no funcionó`: El enfoque que se probó y el error exacto.
+   - `## Siguiente paso`: Uno solo, con archivo y punto, tan preciso que retomar no exija pensar.
+   - `## Pendiente`: Lo que falta después del siguiente paso.
+   - `## Decisiones cerradas`: Qué se decidió y por qué, en una línea cada una.
+   - `## Restricciones y preferencias`: Reglas de la persona o del proyecto que valen aquí.
+   - `## Archivos`: Tabla con la ruta, su estado y una nota: `| ruta | estado | nota |`.
+
+   Al reescribir:
    - Conserva lo que sigue vigente del estado anterior y suma lo nuevo del resumen. Lo que el resumen contradice, se corrige.
    - Los intentos fallidos van a «Lo que no funcionó», con el error exacto.
    - Nada de secretos (claves, tokens, contraseñas): di dónde están guardados. Las personas, por su apellido.

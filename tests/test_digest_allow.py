@@ -129,6 +129,5 @@ def test_plugin_registers_the_hook_only_for_uv_python_commands() -> None:
     (hook,) = entry["hooks"]
 
     assert entry["matcher"] == "Bash"
-    assert hook["if"] == "Bash(uv run --no-project --python '>=3.14' python -I *)"
     assert "${CLAUDE_PLUGIN_ROOT}/hooks/digest-allow.py" in hook["command"]
     assert "asyncRewake" not in hook
