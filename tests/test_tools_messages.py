@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import sys
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from pathlib import Path
 from typing import Any
 
@@ -45,7 +46,10 @@ class Peer(Client):
 
 @asynccontextmanager
 async def peer(
-    vault: Path, name: str, meta: dict[str, Any] | None = None, account: str = ".claude-proton"
+    vault: Path,
+    name: str,
+    meta: dict[str, Any] | None = None,
+    env: dict[str, str] | None = None,
 ) -> AsyncGenerator[Peer]:
     from mcp.client.session import ClientSession
     from mcp.client.stdio import StdioServerParameters, stdio_client
@@ -57,8 +61,9 @@ async def peer(
         env={
             "EPISTEME_TODAY": TODAY,
             "PYTHONPATH": os.environ.get("PYTHONPATH", ""),
-            "CLAUDE_CONFIG_DIR": f"/home/someone/{account}",
+            "CLAUDE_CONFIG_DIR": "/home/someone/.claude-proton",
             **{k: v for k, v in os.environ.items() if k.startswith("COVERAGE_")},
+            **(env or {}),
         },
     )
     with open(os.devnull, "w") as errlog:
@@ -221,6 +226,31 @@ async def test_human_prompt_resets_the_send_budget(vault: Path) -> None:
     assert later["recipients"] == [target]
 
 
+async def test_copilot_block_reason_sent_back_as_a_prompt_keeps_the_budget(vault: Path) -> None:
+    _enable(vault)
+    async with (
+        peer(vault, "agy-test", AGY_META) as a,
+        peer(vault, "copilot-cli", env=COPILOT_ENV) as c,
+    ):
+        await a.ok("messages", action="who")
+        target = (await c.ok("messages", action="who"))["sessions"][0]["address"]
+        for _ in range(10):
+            await c.ok("messages", action="send", to=target, body="spam")
+        mine = next(
+            s["address"]
+            for s in (await a.ok("messages", action="who"))["sessions"]
+            if s["address"].startswith("copilot.")
+        )
+        await a.ok("messages", action="send", to=mine, body="x")
+        bodies = json.loads(await c.hook("PostToolBatch", session="cop-1"))
+        reason = bodies["hookSpecificOutput"]["additionalContext"]
+        await c.hook("UserPromptSubmit", prompt=reason, session="cop-1")
+        spent = await c.error("messages", action="send", to=target, body="spam")
+
+    assert reason.startswith("episteme · messages:")
+    assert "budget" in spent
+
+
 async def test_copilot_hook_gets_the_full_body(vault: Path) -> None:
     _enable(vault)
     async with peer(vault, "agy-test", AGY_META) as a, peer(vault, "copilot-cli") as c:
@@ -230,6 +260,61 @@ async def test_copilot_hook_gets_the_full_body(vault: Path) -> None:
         got = json.loads(await c.hook("PostToolBatch", session="cop-1"))
 
     assert "secret-free text" in got["hookSpecificOutput"]["additionalContext"]
+
+
+COPILOT_ENV = {"COPILOT_AGENT_SESSION_ID": "cop-1"}
+
+
+async def test_copilot_sends_with_the_session_id_of_its_environment(vault: Path) -> None:
+    _enable(vault)
+    async with (
+        peer(vault, "agy-test", AGY_META) as a,
+        peer(vault, "copilot-cli", env=COPILOT_ENV) as c,
+        peer(vault, "episteme-hook-copilot") as hook,
+    ):
+        await a.ok("messages", action="who")
+        listed = await c.ok("messages", action="who")
+        agy = listed["sessions"][0]["address"]
+        sent = await c.ok("messages", action="send", to=agy, body="from copilot")
+        inbox_a = (await a.ok("messages", action="inbox"))["messages"]
+        mine = next(
+            s["address"]
+            for s in (await a.ok("messages", action="who"))["sessions"]
+            if s["address"].startswith("copilot.")
+        )
+        await a.ok("messages", action="send", to=mine, body="to copilot")
+        got = json.loads(await hook.hook("PostToolBatch", session="cop-1"))
+    with closing(sqlite3.connect(vault / ".index" / "messages.db")) as conn:
+        keys = {row[0] for row in conn.execute("select key from sessions")}
+
+    assert keys == {"agy||conv-agy", "copilot||cop-1"}  # the key episteme-hook.py builds
+    assert listed["you"] == "copilot"
+    assert sent["recipients"] == [agy]
+    assert inbox_a[0]["from"] == mine
+    assert mine.startswith("copilot.fabrik.")
+    assert "to copilot" in got["hookSpecificOutput"]["additionalContext"]
+
+
+async def test_copilot_hook_keeps_what_does_not_fit_for_the_next_hook(vault: Path) -> None:
+    _enable(vault)
+    bodies = [f"part-{i} " + "word " * 790 for i in range(4)]
+    async with peer(vault, "agy-test", AGY_META) as a, peer(vault, "copilot-cli") as c:
+        await c.hook("UserPromptSubmit", prompt="hi", session="cop-1")
+        target = (await a.ok("messages", action="who"))["sessions"][0]["address"]
+        for body in bodies:
+            await a.ok("messages", action="send", to=target, body=body)
+        texts = []
+        for _ in range(len(bodies)):
+            raw = await c.hook("PostToolBatch", session="cop-1")
+            if not raw:
+                break
+            texts.append(json.loads(raw)["hookSpecificOutput"]["additionalContext"])
+
+    assert len(texts) > 1
+    assert "output cut" not in "".join(texts)
+    assert "more waiting" in texts[0]
+    for i in range(len(bodies)):
+        assert sum(f"part-{i} " in text for text in texts) == 1
 
 
 async def test_message_with_a_secret_is_refused(vault: Path) -> None:

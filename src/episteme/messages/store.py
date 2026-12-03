@@ -42,6 +42,7 @@ MAX_REMINDERS = 2  # Stop reminders per urgent delivery
 MAX_SENDS = 10  # sends allowed since the last human prompt
 MIN_ID_LENGTH = 4
 MAX_LISTED = 50
+ITEM_CHARS = 40  # what a listed message costs beyond its body and sender: "[id] from …: "
 GROUP_PREFIX = "project:"
 CLIENTS = ("claude", "agy", "copilot")
 OPEN_STATES = ("pending", "notified")
@@ -387,11 +388,13 @@ class Store:
 
         return self._write(work)
 
-    def inbox(self, who: Identity) -> list[dict[str, Any]]:
+    def inbox(self, who: Identity, max_chars: int | None = None) -> list[dict[str, Any]]:
         """Unexpired ``pending``/``notified`` deliveries, urgent first, bodies included.
 
         They become ``read``. Items: ``id``, ``from``, ``to``, ``thread``, ``urgent``,
-        ``body``, ``created``.
+        ``body``, ``created``. With ``max_chars``, only the first ones whose bodies and
+        senders (plus ``ITEM_CHARS`` each) fit, at least one: the rest stay as they were
+        (``unread`` counts them), so an answer cut later never loses a message.
         """
 
         def work(conn: sqlite3.Connection, now: datetime) -> list[dict[str, Any]]:
@@ -400,6 +403,7 @@ class Store:
                 _DELIVERY_SELECT + "order by m.urgent desc, m.id",
                 (who.key, self._expiry_cutoff(now)),
             ).fetchall()
+            rows = _fitting(rows, max_chars)
             conn.executemany(
                 "update deliveries set state = 'read', read_at = ? "
                 "where message_id = ? and session_key = ?",
@@ -419,6 +423,16 @@ class Store:
             ]
 
         return self._write(work)
+
+    def unread(self, who: Identity) -> int:
+        """How many unexpired ``pending``/``notified`` deliveries ``who`` has (read-only)."""
+
+        def work(conn: sqlite3.Connection, now: datetime) -> int:
+            # _DELIVERY_SELECT is a constant of this module; the values go with ?
+            query = "select count(*) from (" + _DELIVERY_SELECT + ")"  # nosec B608
+            return conn.execute(query, (who.key, self._expiry_cutoff(now))).fetchone()[0]
+
+        return self._read(work)
 
     def done(self, who: Identity, ids: list[int]) -> list[int]:
         """Mark ``ids`` as attended for ``who``; returns the ids that changed."""
@@ -641,6 +655,20 @@ def _finish(conn: sqlite3.Connection, key: str, ids: list[int], stamp: str) -> l
         if cursor.rowcount:
             changed.append(message_id)
     return changed
+
+
+def _fitting(rows: list[Any], max_chars: int | None) -> list[Any]:
+    """The first ``_DELIVERY_SELECT`` rows that fit in ``max_chars`` (at least one)."""
+    if max_chars is None:
+        return rows
+    kept: list[Any] = []
+    used = 0
+    for row in rows:
+        used += len(row[5]) + len(row[1]) + ITEM_CHARS
+        if kept and used > max_chars:
+            break
+        kept.append(row)
+    return kept
 
 
 def _delivery_states(

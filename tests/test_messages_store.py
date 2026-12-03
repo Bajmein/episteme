@@ -441,3 +441,29 @@ def test_pipe_in_the_session_id_is_refused(tmp_path: Path) -> None:
 
     with pytest.raises(EpistemeError, match="cannot contain"):
         store.touch(_who("proton", "a|b"))
+
+
+def test_inbox_reads_only_what_fits_and_leaves_the_rest_unread(
+    pair: tuple[Store, Identity, Identity],
+) -> None:
+    store, a, b = pair
+    for i in range(3):
+        _send(store, a, f"m{i} " + "x" * 3000, to=_address(store, b))
+
+    first = store.inbox(b, max_chars=7000)
+    left = store.unread(b)
+    rest = store.inbox(b)
+
+    assert [m["body"][:2] for m in first] == ["m0", "m1"]
+    assert left == 1
+    assert [m["body"][:2] for m in rest] == ["m2"]
+    assert store.unread(b) == 0
+
+
+def test_inbox_always_reads_one_message_even_past_the_limit(
+    pair: tuple[Store, Identity, Identity],
+) -> None:
+    store, a, b = pair
+    _send(store, a, "y" * MAX_BODY, to=_address(store, b))
+
+    assert len(store.inbox(b, max_chars=10)) == 1

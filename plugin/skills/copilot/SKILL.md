@@ -1,13 +1,13 @@
 ---
 name: copilot
-description: Activa GitHub Copilot CLI con episteme en el proyecto actual (MCP, hooks de bienvenida y contexto por mensaje, y regla). Úsala con /episteme:copilot, o cuando la persona pida que Copilot CLI use episteme.
+description: Activa GitHub Copilot CLI con episteme en el proyecto actual (MCP, hooks de bienvenida, contexto por mensaje y mensajes entre agentes, y regla). Úsala con /episteme:copilot, o cuando la persona pida que Copilot CLI use episteme.
 ---
 
 # /episteme:copilot: Copilot CLI con episteme
 
 Trabaja desde la raíz del proyecto (`<proyecto>`). No toques nada fuera del proyecto sin la aprobación de la persona.
 
-En Copilot CLI hay hooks de bienvenida (`sessionStart`) y de contexto por mensaje (`userPromptSubmitted`). No hay `surface`, `constraints`, extractor, copia de planes ni estado al compactar: Copilot no tiene hooks `mcp_tool`, ni `postCompact`, ni un `sessionStart` tras `/clear`.
+En Copilot CLI hay hooks de bienvenida (`sessionStart`) y de contexto por mensaje (`userPromptSubmitted`). Con `[messages] enabled = true` en el vault, `userPromptSubmitted` y `postToolUse` entregan los mensajes de otros agentes con su cuerpo, y `agentStop` devuelve `decision: "block"` solo con un urgente sin `done` (como mucho 2 veces, nunca con `copilot -p`). No hay `surface`, `constraints`, extractor, copia de planes ni estado al compactar: Copilot no tiene hooks `mcp_tool`, ni `postCompact`, ni un `sessionStart` tras `/clear`.
 
 ## Activar
 
@@ -38,7 +38,7 @@ En Copilot CLI hay hooks de bienvenida (`sessionStart`) y de contexto por mensaj
    - Copia `${CLAUDE_SKILL_DIR}/../../hooks/episteme-hook.py` a `<proyecto>/.github/hooks/episteme-hook.py`. Al abrir Claude Code en el proyecto, el plugin pone al día la copia, `episteme.json`, la regla y la entrada de `.mcp.json` (`hooks/episteme-sync.py`); también sirve volver a correr esta skill.
    - Copia `${CLAUDE_SKILL_DIR}/episteme.json` a `<proyecto>/.github/hooks/episteme.json`, tal cual.
 
-   El script lee `.github/mcp.json` (aunque Copilot use `.mcp.json`), lanza el servidor, llama a `context` y devuelve `additionalContext`. Ante cualquier fallo devuelve `{}` y no frena a Copilot.
+   El script lee `.github/mcp.json` (aunque Copilot use `.mcp.json`), lanza el servidor, llama a `context` y devuelve `additionalContext`. Ante cualquier fallo devuelve `{}` y no frena a Copilot. Los hooks de mensajes (`postToolUse`, `agentStop`) miran antes `.index/messages.db` en solo lectura y solo arrancan el servidor si hay algo que entregar.
 4. **Regla.** Escribe `<proyecto>/.github/instructions/episteme.instructions.md` con este frontmatter, una línea en blanco y el cuerpo de `${CLAUDE_SKILL_DIR}/../../rules/AGENTS.md` tal cual:
 
    ```markdown

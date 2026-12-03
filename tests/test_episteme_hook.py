@@ -267,9 +267,9 @@ def test_copilot_task_context_carries_no_notice(tmp_path: Path, vault: Path, tag
     assert len(raw.splitlines()) == 1
 
 
-def _fake_agy(tmp_path: Path, *flags: str) -> list[str]:
-    """A parent process named agy, with agy's flags, that runs the hook as its child."""
-    agy = tmp_path / "bin" / "agy"
+def _fake_agy(tmp_path: Path, *flags: str, name: str = "agy") -> list[str]:
+    """A parent process named agy (or ``name``), with its flags, that runs the hook as its child."""
+    agy = tmp_path / "bin" / name
     if not agy.exists():  # a test may start several hooks under it
         agy.parent.mkdir()
         agy.symlink_to(sys.executable)
@@ -776,3 +776,144 @@ def test_agy_stop_still_waits_when_the_server_owes_no_more_reminders(
     store.send(SENDER, "ping", Route(to=address))
 
     assert _answer(hook) == {"decision": "continue", "reason": _notice(address, sender, False)}
+
+
+# -- Copilot's messages: userPromptSubmitted, postToolUse and agentStop ---------------------
+
+# The key the server builds from COPILOT_AGENT_SESSION_ID=s1 (see test_tools_messages.py).
+COPILOT = Identity("copilot", "", "s1", "fabrik")
+COPILOT_EVENTS = {  # what Copilot 1.0.119 adds to sessionId, cwd and timestamp, per event
+    "userPromptSubmitted": {"prompt": "hola"},
+    "postToolUse": {
+        "toolName": "episteme-search",
+        "toolArgs": {"query": "x"},
+        "toolResult": {"resultType": "success", "textResultForLlm": "{}"},
+    },
+    "agentStop": {"stopReason": "end_turn"},
+}
+
+
+@pytest.fixture
+def copilot_project(tmp_path: Path, vault: Path) -> Path:
+    """A Copilot project on a vault with ``[messages]`` on."""
+    with (vault / "episteme.toml").open("a", encoding="utf-8", newline="") as config:
+        config.write("\n[messages]\nenabled = true\n")
+    return _project(tmp_path, vault, "copilot")
+
+
+def _copilot_hook(
+    event: str, project: Path, launcher: list[str] | None = None, **fields: object
+) -> list[dict]:
+    """The hook's stdout lines for a Copilot event, with that event's real stdin."""
+    payload = _copilot(project, timestamp=1764700000000, **COPILOT_EVENTS[event], **fields)
+    raw = _run_raw("copilot", event, payload, project, launcher)
+    return [json.loads(line) for line in raw.splitlines()]
+
+
+def _bodies(address: str, sender: str, body: str, flag: str = "") -> str:
+    return f"episteme · messages: delivered to {address}:\n[1] from {sender}{flag}: {body}"
+
+
+@pytest.mark.parametrize("event", ["userPromptSubmitted", "postToolUse"])
+def test_copilot_delivers_the_full_body_of_a_pending_message(
+    vault: Path, store: Store, copilot_project: Path, event: str
+) -> None:
+    sender, address = store.touch(SENDER), store.touch(COPILOT)
+    store.send(SENDER, "ping", Route(to=address))
+
+    lines = _copilot_hook(event, copilot_project)
+
+    progress = {"type": "progress", "message": f"› Message from {sender}"}
+    assert lines == [progress, {"additionalContext": _bodies(address, sender, "ping")}]
+    assert _states(vault) == ["read"]
+
+
+@pytest.mark.parametrize("event", list(COPILOT_EVENTS))
+def test_copilot_answers_an_empty_object_with_nothing_pending(
+    store: Store, copilot_project: Path, event: str
+) -> None:
+    store.touch(COPILOT)
+
+    assert _copilot_hook(event, copilot_project) == [{}]
+
+
+def test_copilot_subagent_hooks_get_no_messages(
+    vault: Path, store: Store, copilot_project: Path
+) -> None:
+    store.touch(SENDER)
+    store.send(SENDER, "ping", Route(to=store.touch(COPILOT), urgent=True))
+
+    tool = _copilot_hook("postToolUse", copilot_project, agentId="sub-1")
+    stop = _copilot_hook("agentStop", copilot_project, agentId="sub-1")
+
+    assert tool + stop == [{}, {}]
+    assert _states(vault) == ["pending"]
+
+
+def test_copilot_agent_stop_blocks_twice_for_an_open_urgent_message(
+    store: Store, copilot_project: Path
+) -> None:
+    store.touch(SENDER)
+    address = store.touch(COPILOT)
+    store.send(SENDER, "urgent", Route(to=address, urgent=True))
+    _copilot_hook("postToolUse", copilot_project)  # read, never done
+
+    answers = [_copilot_hook("agentStop", copilot_project) for _ in range(3)]
+
+    reminder = {"decision": "block", "reason": REMINDER.format(address)}
+    assert answers == [[reminder], [reminder], [{}]]
+
+
+def test_copilot_agent_stop_delivers_an_urgent_message_that_came_after_the_last_tool(
+    store: Store, copilot_project: Path
+) -> None:
+    sender, address = store.touch(SENDER), store.touch(COPILOT)
+    store.send(SENDER, "stop now", Route(to=address, urgent=True))
+
+    out = _copilot_hook("agentStop", copilot_project)
+
+    reason = _bodies(address, sender, "stop now", " (urgent)")
+    assert out == [{"decision": "block", "reason": reason}]
+
+
+def test_copilot_agent_stop_leaves_a_normal_message_for_the_next_prompt(
+    vault: Path, store: Store, copilot_project: Path
+) -> None:
+    store.touch(SENDER)
+    store.send(SENDER, "later", Route(to=store.touch(COPILOT)))
+
+    assert _copilot_hook("agentStop", copilot_project) == [{}]
+    assert _states(vault) == ["pending"]
+
+
+@LINUX_ONLY
+@pytest.mark.parametrize("flags", [(), ("-p", "hola")])
+def test_copilot_agent_stop_never_blocks_a_prompt_run(
+    tmp_path: Path, store: Store, copilot_project: Path, flags: tuple[str, ...]
+) -> None:
+    store.touch(SENDER)
+    store.send(SENDER, "urgent", Route(to=store.touch(COPILOT), urgent=True))
+    launcher = _fake_agy(tmp_path, *flags, name="copilot")
+
+    (out,) = _copilot_hook("agentStop", copilot_project, launcher)
+
+    assert ("decision" in out) is not flags  # only an interactive run blocks
+
+
+@LINUX_ONLY
+def test_copilot_agent_stop_sees_a_prompt_run_under_an_interpreter(
+    tmp_path: Path, store: Store, copilot_project: Path
+) -> None:
+    store.touch(SENDER)
+    store.send(SENDER, "urgent", Route(to=store.touch(COPILOT), urgent=True))
+    script = tmp_path / "npm" / "copilot"  # npm's copilot runs as `node …/copilot -p …`
+    script.parent.mkdir()
+    script.write_text(
+        "import ast, subprocess, sys\n"
+        "sys.exit(subprocess.run(ast.literal_eval(sys.argv[-1])).returncode)\n",
+        encoding="utf-8",
+    )
+
+    (out,) = _copilot_hook("agentStop", copilot_project, [sys.executable, str(script), "-p", "x"])
+
+    assert out == {}

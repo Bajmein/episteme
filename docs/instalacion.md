@@ -155,13 +155,15 @@ GitHub Copilot CLI usa episteme con su propia config de proyecto, que solo carga
    - si `.mcp.json` ya trae `episteme` (registro de Claude Code con `--scope project`), no hace nada más;
    - si no lo trae y git no lo versiona, le añade `episteme` (`"type": "stdio"`, mismo `command` y `args`) y `"disabledMcpjsonServers": ["episteme"]` en `.claude/settings.local.json`, para que Claude Code no pida aprobarlo y siga con su registro local;
    - si está versionado, no lo toca (llevaría rutas de la máquina al repo) y avisa de que Copilot no verá `episteme`.
-3. Copia `plugin/hooks/episteme-hook.py` a `<proyecto>/.github/hooks/` y `plugin/skills/copilot/episteme.json` a `<proyecto>/.github/hooks/episteme.json`, con `sessionStart` y `userPromptSubmitted` (`uv run --quiet --script "$COPILOT_PROJECT_DIR/.github/hooks/episteme-hook.py" --client copilot --event <evento>`).
+3. Copia `plugin/hooks/episteme-hook.py` a `<proyecto>/.github/hooks/` y `plugin/skills/copilot/episteme.json` a `<proyecto>/.github/hooks/episteme.json`, con `sessionStart`, `userPromptSubmitted`, `postToolUse` y `agentStop` (`uv run --quiet --script "$COPILOT_PROJECT_DIR/.github/hooks/episteme-hook.py" --client copilot --event <evento>`).
 4. Escribe la regla `<proyecto>/.github/instructions/episteme.instructions.md` (`applyTo: "**"` y el cuerpo de `plugin/rules/AGENTS.md`).
 5. Pregunta si añadir esos archivos a `.git/info/exclude`.
 6. Lo comprueba con `copilot mcp list`; en una sesión de Copilot, `/env` lista el hook y el primer mensaje trae «episteme · welcome». El primer uso pide aprobar `episteme(*)`.
 7. Opcional y con aprobación (es global): `copilot plugin marketplace add Bajmein/episteme` y `copilot plugin install episteme@episteme`, para tener las skills.
 
 **Aviso esperado.** Copilot también lee `.claude/settings.local.json` y `.claude/settings.json` como «repository settings». Si tienen hooks de Claude Code de tipo `mcp_tool` (los de `/episteme:setup`), Copilot descarta ese archivo entero con `Invalid hook type`: no tiene `mcp_tool`. Los hooks de Claude Code siguen igual y Copilot usa los suyos de `.github/hooks/`.
+
+**Mensajes entre agentes.** Con `[messages] enabled = true`, `userPromptSubmitted` y `postToolUse` entregan un mensaje nuevo con su cuerpo entero (la persona ve una línea `› Message from …`), y `agentStop` sigue el turno con `decision: "block"` si hay un urgente sin `done` (como mucho 2 recordatorios por urgente; nunca con `copilot -p`). Copilot también envía con el tool `messages`: el servidor lo reconoce por la variable `COPILOT_AGENT_SESSION_ID` con que Copilot lo lanza. Copilot no se despierta estando ocioso: un mensaje normal espera al próximo tool o mensaje de la persona. Detalle en [Mensajes en Copilot CLI](hooks.md#mensajes-en-copilot-cli).
 
 **Qué no hay en Copilot CLI.** Los modos `surface` y `constraints` de `context`, el extractor, la copia de planes ni el estado al compactar: Copilot no tiene `postCompact` y su `sessionStart` no trae `clear`.
 
