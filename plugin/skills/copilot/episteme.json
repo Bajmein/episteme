@@ -14,6 +14,20 @@
         "bash": "uv run --quiet --script \"$COPILOT_PROJECT_DIR/.github/hooks/episteme-hook.py\" --client copilot --event userPromptSubmitted",
         "timeoutSec": 30
       }
+    ],
+    "postToolUse": [
+      {
+        "type": "command",
+        "bash": "uv run --quiet --script \"$COPILOT_PROJECT_DIR/.github/hooks/episteme-hook.py\" --client copilot --event postToolUse",
+        "timeoutSec": 30
+      }
+    ],
+    "agentStop": [
+      {
+        "type": "command",
+        "bash": "uv run --quiet --script \"$COPILOT_PROJECT_DIR/.github/hooks/episteme-hook.py\" --client copilot --event agentStop",
+        "timeoutSec": 30
+      }
     ]
   }
 }

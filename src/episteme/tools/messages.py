@@ -40,6 +40,7 @@ _ALLOWED = {
     SENT: set(),
 }
 MAX_REMINDER_TURNS = 5  # agent turns since the last human prompt that still get Stop reminders
+BODIES_MAX = hookmode.CAP - 1_000  # bodies per hook answer; the rest is header and "more"
 AGY_NAMES = ("agy", "antigravity")  # fragments of the MCP client name of agy
 ACCOUNT_PREFIX = ".claude-"
 DEFAULT_ACCOUNT = "default"
@@ -79,7 +80,8 @@ def identity(project: str, session: str | None, caller: tuple[str | None, str | 
     """The caller as an ``Identity``; ``invalid`` when its client gives no session id.
 
     ``session`` is what a hook passed; without it, Claude uses the id the hooks of this
-    process left behind and agy and Copilot the ``_meta`` conversation id.
+    process left behind, agy the ``_meta`` conversation id and Copilot CLI the
+    ``COPILOT_AGENT_SESSION_ID`` of the server's environment (``server.caller_identity``).
     """
     name, meta_session = caller
     kind = client_kind(name, meta_session)
@@ -259,12 +261,19 @@ def _visible_line(notice: Notice) -> str:
     return f"› Message from {', '.join(notice.senders)}{urgent}"
 
 
-def _bodies_text(items: list[dict[str, Any]], address: str) -> str:
-    """Copilot gets the full messages: its MCP cannot read the inbox itself."""
-    lines = [f"episteme · messages for {address}:"]
+def _bodies_text(items: list[dict[str, Any]], address: str, more: int) -> str:
+    """Copilot's hooks get the full messages, and what did not fit stays for the next one."""
+    # The "episteme · messages:" prefix keeps an agentStop "block" reason, which Copilot
+    # sends back as a prompt, from passing for a human one (prompting.HARNESS_PREFIXES).
+    lines = [f"episteme · messages: delivered to {address}:"]
     for item in items:
         flag = " (urgent)" if item["urgent"] else ""
         lines.append(f"[{item['id']}] from {item['from']}{flag}: {item['body']}")
+    if more:
+        lines.append(
+            f"{more} more waiting: they come with the next hook, or call "
+            'messages(action="inbox").'
+        )
     return "\n".join(lines)
 
 
@@ -280,11 +289,12 @@ def _is_human_prompt(call: HookCall) -> bool:
 
 
 def _bodies(store: Store, who: Identity) -> tuple[str, str]:
-    items = store.inbox(who)
+    items = store.inbox(who, max_chars=BODIES_MAX)
     if not items:
         return "", ""
     senders = ", ".join(dict.fromkeys(item["from"] for item in items))
-    return _bodies_text(items, store.touch(who)), f"› Message from {senders}"
+    text = _bodies_text(items, store.touch(who), store.unread(who))
+    return text, f"› Message from {senders}"
 
 
 def _notice(store: Store, who: Identity) -> tuple[str, str]:

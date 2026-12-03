@@ -109,6 +109,17 @@ def test_agy_and_copilot_copies_are_brought_up_to_date(home: Path, project: Path
     )
 
 
+def test_copilot_template_runs_the_hook_for_each_message_event() -> None:
+    hooks = json.loads(COPILOT_HOOKS)["hooks"]
+
+    events = ("sessionStart", "userPromptSubmitted", "postToolUse", "agentStop")
+    assert set(hooks) == set(events)
+    for event in events:
+        (entry,) = hooks[event]
+        assert entry["bash"].startswith("uv run --quiet --script ")
+        assert entry["bash"].endswith(f"--client copilot --event {event}")
+
+
 def test_a_project_without_agy_or_copilot_config_gains_no_files(home: Path, project: Path) -> None:
     out = _sync(home, "--project", str(project))
 

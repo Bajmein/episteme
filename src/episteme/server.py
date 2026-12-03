@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 from typing import Any
@@ -177,6 +178,8 @@ def _track_result(name: str, arguments: dict[str, Any], text: str) -> None:
 
 _CLIENT_INFO_KEY = "io.modelcontextprotocol/clientInfo"
 _AGY_SESSION_KEY = "antigravity.google/root_conversation_id"
+_COPILOT_CLIENT = "copilot-cli"  # Copilot CLI's client name; the server only runs on stdio
+_COPILOT_SESSION_ENV = "COPILOT_AGENT_SESSION_ID"
 
 
 def _meta_text(meta: Any, key: str) -> str | None:
@@ -194,12 +197,24 @@ def _client_name(request: Any, meta: Any) -> str | None:
     return _meta_text(info, "name")
 
 
+def _caller_session(name: str | None, meta: Any) -> str | None:
+    """agy's ``_meta`` conversation id, or Copilot CLI's session id from this process's env.
+
+    Copilot CLI passes no id in ``_meta``; it starts each stdio server with
+    ``COPILOT_AGENT_SESSION_ID``, the ``sessionId`` its hooks get (renewed with ``/new``).
+    """
+    if name == _COPILOT_CLIENT:
+        return os.environ.get(_COPILOT_SESSION_ENV) or None
+    return _meta_text(meta, _AGY_SESSION_KEY)
+
+
 def caller_identity(context: Context | None) -> tuple[str | None, str | None]:
     """``(client, session)`` from the request context; ``(None, None)`` when there is none."""
     try:
         request = context.request_context if context is not None else None
         meta = getattr(request, "meta", None)
-        return _client_name(request, meta), _meta_text(meta, _AGY_SESSION_KEY)
+        name = _client_name(request, meta)
+        return name, _caller_session(name, meta)
     # Best-effort: logging never breaks a tool call.
     except Exception:  # nosec B110
         return None, None

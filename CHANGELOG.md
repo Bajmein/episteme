@@ -7,10 +7,15 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 ### Añadido
 
 - Mensajería entre agentes en agy (#100). Con `[messages] enabled = true`, el hook de agy (`episteme-hook.py`) entrega los mensajes en cada `PreInvocation`: arranca el servidor solo si hay uno nuevo, mete el aviso con `injectSteps` y, en una sesión interactiva (no con `agy -p`), la persona ve la línea `› Message from …`. Un hook `Stop` nuevo (`timeout` 900 s) sigue el turno con `decision: "continue"` si hay un mensaje nuevo o un urgente sin `done` (como mucho 2 recordatorios por urgente), y con `agy_wait_seconds` > 0 espera ese tiempo a que llegue uno; no espera tras cancelar ni con `agy -p`. Cada mensaje de la persona repone el presupuesto anti-bucle; la continuación que sigue a un `continue` no (el `Stop` deja una marca con un hash en `~/.cache/episteme/agy-budget/`). `.agents/hooks.json` suma `Stop` y `.agents/mcp_config.json` marca `messages` como `eager`; la puesta al día del plugin lo añade sola.
+- Mensajería entre agentes en Copilot CLI (#100). Con `[messages] enabled = true`, el hook de Copilot entrega los mensajes nuevos, con su cuerpo, en `userPromptSubmitted` y en `postToolUse` (hook nuevo, tras cada tool): mira la base en solo lectura y arranca el servidor solo si hay algo, y la persona ve la línea `› Message from …`. Un hook `agentStop` nuevo sigue el turno con `decision: "block"` si hay un urgente sin `done` (como mucho 2 recordatorios por urgente; nunca en un subagente ni con `copilot -p`). Copilot también puede enviar con el tool `messages`: el servidor lo identifica por `COPILOT_AGENT_SESSION_ID`, la variable con que Copilot CLI lanza cada servidor MCP. `.github/hooks/episteme.json` suma `postToolUse` y `agentStop`; la puesta al día del plugin lo añade sola.
 
 ### Cambiado
 
 - `[messages] agy_wait_seconds` pasa a 0 por defecto (antes 600): mientras el `Stop` de agy espera, agy retiene los prompts de la persona (también con alt+m) hasta que la espera acaba, así que esperar es opcional. Pon un valor (hasta 840) si quieres que agy despierte estando ocioso.
+
+### Corregido
+
+- Los mensajes que Copilot CLI recibe con su cuerpo ya no se pierden cuando no caben en una respuesta (10 000 caracteres): antes se marcaban todos como leídos y el recorte se comía los últimos. Ahora solo pasan a leídos los que caben; el resto sigue pendiente para el hook siguiente y el texto dice cuántos faltan (#100).
 
 ## [0.30.0] - 2026-12-02
 

@@ -42,6 +42,12 @@ agy's ``Stop`` answers ``{"decision": "continue", "reason": <notice>}`` when a m
 ``pending`` or an urgent one has no ``done`` yet (at most 2 reminders each, counted by the
 server), waiting up to ``agy_wait_seconds`` for one; never after a cancel or with ``-p``.
 
+With ``--client copilot`` and ``[messages]`` on, ``userPromptSubmitted`` and ``postToolUse``
+deliver the same way (read-only check first), with the full bodies as ``additionalContext``.
+``agentStop`` answers ``{"decision": "block", "reason": <text>}`` only for an urgent message
+not seen yet or without ``done`` (at most 2 reminders each, counted by the server); never in
+a sub-agent or with ``copilot -p``, and it never waits.
+
 Usage: ``episteme-hook.py --client agy|claude|copilot --event <event>``, with the hook's
 JSON on stdin. It never blocks the client: on any failure it prints ``{}`` and one line on
 stderr. ``/episteme:agy`` and ``/episteme:copilot`` copy it into each project.
@@ -62,6 +68,7 @@ import sys
 import time
 import tomllib
 import uuid
+from collections.abc import Iterator
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -85,6 +92,10 @@ UPDATE_TTL = 24 * 3600  # seconds a check, or a failed one, is cached
 DEFAULT_HINT = "mira «Actualizar episteme» en /episteme:setup"
 AGY_HEADLESS = {"-p", "--print", "--prompt", "acp"}  # agy flags without a terminal
 AGY_HEADLESS_PREFIXES = ("--print=", "--prompt=")
+COPILOT_HEADLESS = {"-p", "--prompt"}  # copilot flags of a prompt run without a terminal
+COPILOT_HEADLESS_PREFIXES = ("--prompt=",)
+COPILOT_INBOX_EVENTS = {"userPromptSubmitted", "postToolUse"}
+STOP_EVENTS = {"agy": "Stop", "copilot": "agentStop"}
 ANCESTORS = 8  # processes walked up looking for agy
 NOTICE_STYLE = "\x1b[1;32m"
 NOTICE_RESET = "\x1b[0m"
@@ -272,18 +283,42 @@ def agy_interactive() -> bool:
     agy sends the same hook input either way, so the only sign is its command line, read
     from ``/proc``. Without ``/proc`` (not Linux) or without an ``agy`` above, it is False.
     """
+    for argv in _ancestors():
+        if Path(argv[0]).name == "agy":
+            return not _headless(argv[1:], AGY_HEADLESS, AGY_HEADLESS_PREFIXES)
+    return False
+
+
+def copilot_headless() -> bool:
+    """Whether any ``copilot`` above this process (from ``/proc``) runs with ``-p``.
+
+    ``copilot`` is the program or, under an interpreter (``node …/copilot`` from npm), its
+    first argument; the flags are what follows it.
+    """
+    for argv in _ancestors():
+        names = [Path(arg).name for arg in argv[:2]]
+        if "copilot" in names:
+            flags = argv[names.index("copilot") + 1 :]
+            if _headless(flags, COPILOT_HEADLESS, COPILOT_HEADLESS_PREFIXES):
+                return True
+    return False
+
+
+def _headless(flags: list[str], exact: set[str], prefixes: tuple[str, ...]) -> bool:
+    return any(flag in exact or flag.startswith(prefixes) for flag in flags)
+
+
+def _ancestors() -> Iterator[list[str]]:
+    """The command lines of up to ``ANCESTORS`` processes above this one, from ``/proc``."""
     pid = os.getppid()
     for _ in range(ANCESTORS):
         try:
             argv, pid = _process(pid)
         except OSError:
-            return False
-        if Path(argv[0]).name == "agy":
-            flags = argv[1:]
-            return not any(f in AGY_HEADLESS or f.startswith(AGY_HEADLESS_PREFIXES) for f in flags)
+            return
+        yield argv
         if pid <= 1:
-            return False
-    return False
+            return
 
 
 def _process(pid: int) -> tuple[list[str], int]:
@@ -419,11 +454,11 @@ def pending(db: MessagesDb, key: str) -> int:
 
 
 def open_urgent(db: MessagesDb, key: str) -> int:
-    """How many unexpired urgent deliveries are seen but not ``done`` and still owe a reminder."""
+    """Unexpired urgent deliveries without ``done`` that may still owe a reminder (or unseen)."""
     query = (
         "select count(*) from deliveries d join messages m on m.id = d.message_id "
-        "where d.session_key = ? and d.state in ('notified', 'read') and m.urgent = 1 "
-        "and d.reminders < ? and m.created >= ?"
+        "where d.session_key = ? and d.state in ('pending', 'notified', 'read') "
+        "and m.urgent = 1 and d.reminders < ? and m.created >= ?"
     )
     return _count(db, query, key, MAX_REMINDERS, _cutoff(db))
 
@@ -545,7 +580,23 @@ def agy_key(conversation_id: str) -> str:
     return f"agy||{conversation_id}"
 
 
-def inbox_args(event: str, data: dict[str, Any], db: MessagesDb | None) -> dict[str, Any] | None:
+def copilot_key(session_id: str) -> str:
+    """``copilot||<sessionId>``: the server's key too (from ``COPILOT_AGENT_SESSION_ID``)."""
+    return f"copilot||{session_id}"
+
+
+def inbox_args(
+    client: str, event: str, data: dict[str, Any], db: MessagesDb | None
+) -> dict[str, Any] | None:
+    """``context(mode="messages")`` for this hook, or None when there is nothing to do."""
+    if db is None:
+        return None
+    if client == "copilot":
+        return _copilot_inbox(event, data, db)
+    return _agy_inbox(event, data, db) if client == "agy" else None
+
+
+def _agy_inbox(event: str, data: dict[str, Any], db: MessagesDb) -> dict[str, Any] | None:
     """``context(mode="messages")`` for an agy ``PreInvocation``, or None with nothing to do.
 
     The server is started only with a ``pending`` delivery, or on the first model call of a
@@ -554,7 +605,7 @@ def inbox_args(event: str, data: dict[str, Any], db: MessagesDb | None) -> dict[
     (``UserPromptSubmit`` with the prompt: the server has no ``PreInvocation``). Later model
     calls go as ``PostToolBatch``.
     """
-    if db is None or event != "PreInvocation":
+    if event != "PreInvocation":
         return None
     session = data.get("conversationId")
     if not session:
@@ -565,10 +616,31 @@ def inbox_args(event: str, data: dict[str, Any], db: MessagesDb | None) -> dict[
     first = data.get("invocationNum") == 0 and not continued
     if not _inbox_due(db, agy_key(session), first):
         return None
-    args = {"mode": "messages", "session": session, "hook_event": "PostToolBatch"}
-    if first:
-        args |= {"hook_event": "UserPromptSubmit", "prompt": prompt}
-    return args
+    return _messages_args(session, prompt if first else None)
+
+
+def _copilot_inbox(event: str, data: dict[str, Any], db: MessagesDb) -> dict[str, Any] | None:
+    """``context(mode="messages")`` for Copilot, when due (as in agy: see ``_agy_inbox``)."""
+    session = _copilot_session(data)
+    if event not in COPILOT_INBOX_EVENTS or not session:
+        return None
+    first = event == "userPromptSubmitted"
+    if not _inbox_due(db, copilot_key(session), first):
+        return None
+    return _messages_args(session, (data.get("prompt") or "") if first else None)
+
+
+def _copilot_session(data: dict[str, Any]) -> str | None:
+    """The hook's ``sessionId``; None in a sub-agent's hook (``agentId``: a child session)."""
+    return None if data.get("agentId") else data.get("sessionId")
+
+
+def _messages_args(session: str, prompt: str | None) -> dict[str, Any]:
+    """``PostToolBatch`` mid-turn; ``UserPromptSubmit`` with the person's ``prompt``."""
+    if prompt is None:
+        return {"mode": "messages", "session": session, "hook_event": "PostToolBatch"}
+    return {"mode": "messages", "session": session, "hook_event": "UserPromptSubmit",
+            "prompt": prompt}  # fmt: skip
 
 
 def agy_budget_dir() -> Path:
@@ -640,20 +712,38 @@ def agy_stop(
         return {}
     session = data["conversationId"]
     key = agy_key(session)
-    text = _stop_notice(params, session) if open_urgent(db, key) else ""
+    text = _stop_notice("agy", params, session) if open_urgent(db, key) else ""
     if not text and _arrives(db, key):
-        text = _stop_notice(params, session)
+        text = _stop_notice("agy", params, session)
     if not text:
         return {}
     mark_continuation(session, data.get("lastUserInput") or "")  # not a new prompt: no reset
     return {"decision": "continue", "reason": text}
 
 
-def _stop_notice(params: StdioServerParameters, session: str) -> str:
-    """The server's ``Stop`` notice for the conversation: a new message, a reminder, or ""."""
+def _stop_notice(client: str, params: StdioServerParameters, session: str) -> str:
+    """The server's ``Stop`` notice for the session: a new message, a reminder, or ""."""
     args = {"mode": "messages", "session": session, "hook_event": "Stop"}
-    (raw,), _ = asyncio.run(asyncio.wait_for(call_context("agy", params, [args]), TIMEOUT))
+    (raw,), _ = asyncio.run(asyncio.wait_for(call_context(client, params, [args]), TIMEOUT))
     return message_reply(raw)[0]
+
+
+def copilot_stop(
+    params: StdioServerParameters, db: MessagesDb | None, data: dict[str, Any]
+) -> dict[str, Any]:
+    """Copilot's ``agentStop``: ``{"decision": "block", "reason": <text>}`` for an urgent message.
+
+    Only with an urgent delivery not seen yet, or seen without ``done`` and still owed a
+    reminder (the server's ``remind`` caps them at 2). Never in a sub-agent or with
+    ``copilot -p``, and it never waits: anything else is ``{}``.
+    """
+    session = _copilot_session(data)
+    if db is None or not session:
+        return {}
+    if copilot_headless() or not open_urgent(db, copilot_key(session)):
+        return {}
+    text = _stop_notice("copilot", params, session)
+    return {"decision": "block", "reason": text} if text else {}
 
 
 def _may_continue(data: dict[str, Any]) -> bool:
@@ -683,10 +773,11 @@ def run(client: str, event: str, data: dict[str, Any]) -> tuple[dict[str, Any], 
     if not params:
         return {}, ""
     event = data.get("hookEventName") or event
-    db = messages_db(root, client) if client == "agy" else None
-    if client == "agy" and event == "Stop":
-        return agy_stop(params, db, data), ""
-    return _answer(client, params, arguments(client, event, data), inbox_args(event, data, db))
+    db = messages_db(root, client)
+    if event == STOP_EVENTS[client]:  # agy's Stop or Copilot's agentStop
+        return (agy_stop if client == "agy" else copilot_stop)(params, db, data), ""
+    inbox = inbox_args(client, event, data, db)
+    return _answer(client, params, arguments(client, event, data), inbox)
 
 
 def _answer(
