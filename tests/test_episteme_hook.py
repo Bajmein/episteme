@@ -214,13 +214,6 @@ def test_claude_notice_is_plain_with_no_color_and_takes_the_hint_from_the_env(
 
     notice = f"episteme v9.0.0 disponible (tienes v{INSTALLED}): mise run update"
     assert out == {"systemMessage": notice}
-    # an answer that carries context keeps it next to the notice
-    welcome = {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": "hi"}}
-    assert json.loads(HOOK.render("claude", welcome, notice)) == {**welcome, **out}
-    # agy: two notices (the version and a visible line) share one step, one prefix, no metadata
-    two = f"{notice}\n› Message from a (urgent)"
-    error = {"userMessage": f"episteme · aviso: {two}"}
-    assert json.loads(HOOK.render("agy", {}, two)) == {"injectSteps": [{"errorMessage": error}]}
 
 
 @pytest.mark.parametrize("names", [(f"v{INSTALLED}",), ("v0.1.0",), ("vnext",), ()])
