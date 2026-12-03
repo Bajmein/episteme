@@ -4,6 +4,10 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+### Corregido
+
+- En Claude Code, el hook conserva el contexto de su respuesta cuando muestra un aviso, en vez de reemplazarlo. Hoy ningún evento trae las dos cosas a la vez: es una salvaguarda (#161).
+
 ### Cambiado
 
 - `messages(action="who")` devuelve en `you` la dirección completa de la sesión (`<cliente>.<proyecto>.<id>`), lista para que otra sesión la use en `to`; antes daba solo el prefijo del cliente (#160).

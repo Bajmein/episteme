@@ -505,7 +505,7 @@ def render(client: str, out: dict[str, Any], notice: str) -> str:
         return json.dumps(out, ensure_ascii=False)
     if client == "claude":
         painted = notice if os.environ.get("NO_COLOR") else f"{NOTICE_STYLE}{notice}{NOTICE_RESET}"
-        return json.dumps({"systemMessage": painted}, ensure_ascii=False)
+        return json.dumps({**out, "systemMessage": painted}, ensure_ascii=False)
     if client == "copilot":
         return json.dumps(_copilot_answer(out, notice), ensure_ascii=False)
     steps = [*out.get("injectSteps", []), {"errorMessage": {"userMessage": NOTICE_PREFIX + notice}}]
