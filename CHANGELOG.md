@@ -4,6 +4,10 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+### Corregido
+
+- `claude -p` y el Agent SDK ya no quedan colgados con `[messages]` activo: el hook `Stop` que espera mensajes sale enseguida cuando `CLAUDE_CODE_ENTRYPOINT` empieza por `sdk`. Antes retenía la sesión (y su `result`) hasta 4 h (#145).
+
 ## [0.31.0] - 2026-12-02
 
 ### Añadido

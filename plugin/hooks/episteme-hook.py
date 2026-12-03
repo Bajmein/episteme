@@ -304,6 +304,15 @@ def copilot_headless() -> bool:
     return False
 
 
+def claude_headless() -> bool:
+    """Whether this hook runs under ``claude -p`` or the Agent SDK: no one to wake there.
+
+    Claude Code sets ``CLAUDE_CODE_ENTRYPOINT`` to ``sdk-cli`` (``-p``), ``sdk-ts`` or
+    ``sdk-py``, and to ``cli`` in a terminal (checked in a ``Stop`` hook, 2.1.335).
+    """
+    return os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk")
+
+
 def _headless(flags: list[str], exact: set[str], prefixes: tuple[str, ...]) -> bool:
     return any(flag in exact or flag.startswith(prefixes) for flag in flags)
 
@@ -559,8 +568,11 @@ def _poll(conn: sqlite3.Connection, db: MessagesDb, key: str, token: str) -> int
 def wait(data: dict[str, Any]) -> int:
     """Claude's ``Stop`` waiter: exit 2 with the notice when a message arrives, else 0.
 
+    It returns 0 at once in a headless session (``claude_headless``): no one to wake there.
     It is the only writer outside the server: ``waiters`` and ``deliveries.state``.
     """
+    if claude_headless():
+        return 0
     root = Path(data["cwd"]) if data.get("cwd") else None
     db = messages_db(root, "claude")
     if not db or not data.get("session_id"):
