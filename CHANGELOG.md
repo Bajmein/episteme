@@ -7,6 +7,7 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 ### Cambiado
 
 - El extractor también arranca solo tras `/compact`: el hook del plugin despierta al modelo y, si `gate` ya dejó el estado en el resumen, el turno termina sin hacer nada (#137).
+- El extractor ya no pide la plantilla del estado: la lleva fija, con una llamada menos (#137).
 
 ## [0.34.0] - 2026-12-03
 
