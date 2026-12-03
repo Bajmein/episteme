@@ -4,6 +4,8 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+## [0.34.0] - 2026-12-03
+
 ### Corregido
 
 - `episteme-sync.py`: un `mcp_config.json` global de agy vacío o inválido ya no corta la puesta al día del proyecto (antes se saltaba la parte de Claude Code). Un fallo en una parte (agy, Copilot o Claude Code) es un aviso y no frena a las demás, y el resumen cuenta lo que sí cambió. En Windows, la salida de los subprocesos se lee como UTF-8 y una consola cp1252 ya no rompe el informe (#166).
@@ -600,7 +602,8 @@ Sin tag propio: salió dentro de `v0.3.3`.
 - Tools `search`, `read` y `links`; `remember` y `revise` con validación del esquema; `review` y `context`; los tools para hooks.
 - `scripts/migrate_omega.py` para migrar un export de OMEGA.
 
-[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.33.0...HEAD
+[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.34.0...HEAD
+[0.34.0]: https://github.com/Bajmein/episteme/compare/v0.33.0...v0.34.0
 [0.33.0]: https://github.com/Bajmein/episteme/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/Bajmein/episteme/compare/v0.31.1...v0.32.0
 [0.31.1]: https://github.com/Bajmein/episteme/compare/v0.31.0...v0.31.1
