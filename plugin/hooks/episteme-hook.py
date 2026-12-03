@@ -50,29 +50,26 @@ a sub-agent or with ``copilot -p``, and it never waits.
 
 Usage: ``episteme-hook.py --client agy|claude|copilot --event <event>``, with the hook's
 JSON on stdin. It never blocks the client: on any failure it prints ``{}`` and one line on
-stderr. ``/episteme:agy`` and ``/episteme:copilot`` copy it into each project.
+stderr. The messages between agents live in ``episteme-messages.py`` next to it, loaded with
+``importlib``; ``/episteme:agy`` and ``/episteme:copilot`` copy both into each project.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
-import hashlib
+import functools
 import importlib.util
 import json
 import os
 import re
-import sqlite3
 import subprocess  # nosec B404
 import sys
 import time
-import tomllib
-import uuid
 from collections.abc import Iterator
-from contextlib import closing
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, NamedTuple
+from types import ModuleType
+from typing import Any
 
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
@@ -94,17 +91,10 @@ AGY_HEADLESS = {"-p", "--print", "--prompt", "acp"}  # agy flags without a termi
 AGY_HEADLESS_PREFIXES = ("--print=", "--prompt=")
 COPILOT_HEADLESS = {"-p", "--prompt"}  # copilot flags of a prompt run without a terminal
 COPILOT_HEADLESS_PREFIXES = ("--prompt=",)
-COPILOT_INBOX_EVENTS = {"userPromptSubmitted", "postToolUse"}
 STOP_EVENTS = {"agy": "Stop", "copilot": "agentStop"}
 ANCESTORS = 8  # processes walked up looking for agy
 NOTICE_STYLE = "\x1b[1;32m"
 NOTICE_RESET = "\x1b[0m"
-DEFAULT_EXPIRE_HOURS = 24  # as [messages] expire_hours
-WAIT_POLL = 2  # seconds between the waiter's lease checks
-WAIT_LIMIT = 3 * 3600 + 55 * 60  # the waiter's hook has 4 h (14400 s) in hooks.json
-MAX_AGY_WAIT = 840  # as [messages] agy_wait_seconds; agy's Stop hook has 900 s
-AGY_POLL = 1  # seconds between the agy Stop's checks for a new message
-MAX_REMINDERS = 2  # as messages.store.MAX_REMINDERS: Stop reminders per urgent delivery
 
 
 def project_root(client: str, data: dict[str, Any]) -> Path | None:
@@ -356,14 +346,7 @@ def project_sync(data: dict[str, Any]) -> str:
     if not data.get("cwd"):
         return ""
     try:
-        path = Path(__file__).resolve().with_name("episteme-sync.py")
-        spec = importlib.util.spec_from_file_location("episteme_sync", path)
-        if spec is None or spec.loader is None:
-            raise ImportError(f"no se pudo cargar {path}")
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = module  # dataclasses look their module up there
-        spec.loader.exec_module(module)
-        report = module.sync_project(Path(data["cwd"]))
+        report = sibling("episteme-sync.py", "episteme_sync").sync_project(Path(data["cwd"]))
     except Exception as exc:  # a failed sync must not cost the session its notice
         print(f"episteme-sync: {type(exc).__name__}: {exc}", file=sys.stderr)
         return ""
@@ -375,362 +358,41 @@ def project_sync(data: dict[str, Any]) -> str:
     return f"episteme puso al día {files} de este proyecto: {', '.join(names)}"
 
 
+def sibling(filename: str, name: str) -> ModuleType:
+    """Load a module that sits next to this script (``python3 -I`` keeps it off ``sys.path``)."""
+    if name in sys.modules:
+        return sys.modules[name]
+    path = Path(__file__).resolve().with_name(filename)
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"no se pudo cargar {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclasses look their module up there
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        del sys.modules[spec.name]  # a later call must not get a half-loaded module
+        raise
+    return module
+
+
+def messages() -> ModuleType | None:
+    """``episteme-messages.py``: the messages between agents (copied along with this script).
+
+    None, with a line on stderr, when it is missing or broken: the welcome and the
+    per-message context go on without messages.
+    """
+    try:
+        return sibling("episteme-messages.py", "episteme_messages")
+    except Exception as exc:
+        print(f"episteme-hook: episteme-messages: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return None
+
+
 def _relative(line: str, root: Path) -> str:
     """``actualizado /abs/.agents/x`` → ``.agents/x``."""
     path = Path(line.partition(" ")[2])
     return path.relative_to(root).as_posix() if path.is_relative_to(root) else str(path)
-
-
-class MessagesDb(NamedTuple):
-    """An enabled ``[messages]`` vault: its ``messages.db``, the expiry of unread deliveries
-    and how long agy's ``Stop`` waits for a new one."""
-
-    path: Path
-    expire_hours: int
-    agy_wait_seconds: int = 0
-
-
-def _read_json(path: Path) -> dict[str, Any]:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
-def _registered_args(client: str, root: Path | None) -> list[str]:
-    """The arguments of the project's registered ``episteme`` server, or ``[]``."""
-    if root is None:
-        return []
-    for source in _registrations(client, root):
-        server = (source.get("mcpServers") or {}).get("episteme")
-        if server:
-            return [str(arg) for arg in server.get("args", [])]
-    return []
-
-
-def _registrations(client: str, root: Path) -> tuple[dict[str, Any], ...]:
-    """Config files that may register the server: agy's and Copilot's, or Claude's two."""
-    if client != "claude":
-        return (_read_json(root / CONFIG[client]),)
-    config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home()) / ".claude.json"
-    project = _read_json(config).get("projects", {}).get(str(root), {})
-    return _read_json(root / ".mcp.json"), project
-
-
-def _vault_from(args: list[str]) -> Path:
-    """The vault like ``episteme.__main__.resolve_vault``: ``--vault``, the env, ``~/.episteme``."""
-    for index, arg in enumerate(args):
-        if arg == "--vault" and index + 1 < len(args):
-            return Path(args[index + 1])
-        if arg.startswith("--vault="):
-            return Path(arg.partition("=")[2])
-    return Path(os.environ.get("EPISTEME_VAULT") or Path.home() / ".episteme")
-
-
-def messages_db(root: Path | None, client: str) -> MessagesDb | None:
-    """The project's ``messages.db`` when ``[messages]`` is on and the base exists, else None."""
-    vault = _vault_from(_registered_args(client, root))
-    try:
-        config = tomllib.loads((vault / "episteme.toml").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    section = config.get("messages") or {}
-    path = vault / ".index" / "messages.db"
-    if section.get("enabled") is not True or not path.is_file():
-        return None
-    wait = min(_whole(section.get("agy_wait_seconds")), MAX_AGY_WAIT)
-    expire = _whole(section.get("expire_hours")) or DEFAULT_EXPIRE_HOURS
-    return MessagesDb(path, expire, wait)
-
-
-def _whole(value: object) -> int:
-    """A non-negative integer setting, or 0 when it is missing or unreadable."""
-    return max(value, 0) if isinstance(value, int) and not isinstance(value, bool) else 0
-
-
-def _cutoff(db: MessagesDb) -> str:
-    return (datetime.now(UTC) - timedelta(hours=db.expire_hours)).isoformat()
-
-
-def pending(db: MessagesDb, key: str) -> int:
-    """How many unexpired ``pending`` deliveries the session has (read-only, no server)."""
-    query = (
-        "select count(*) from deliveries d join messages m on m.id = d.message_id "
-        "where d.session_key = ? and d.state = 'pending' and m.created >= ?"
-    )
-    return _count(db, query, key, _cutoff(db))
-
-
-def open_urgent(db: MessagesDb, key: str) -> int:
-    """Unexpired urgent deliveries without ``done`` that may still owe a reminder (or unseen)."""
-    query = (
-        "select count(*) from deliveries d join messages m on m.id = d.message_id "
-        "where d.session_key = ? and d.state in ('pending', 'notified', 'read') "
-        "and m.urgent = 1 and d.reminders < ? and m.created >= ?"
-    )
-    return _count(db, query, key, MAX_REMINDERS, _cutoff(db))
-
-
-def budget_used(db: MessagesDb, key: str) -> int:
-    """Sends and agent turns counted since the last human prompt (the server resets them)."""
-    query = (
-        "select coalesce(sum(coalesce(sends, 0) + coalesce(agent_turns, 0)), 0) "
-        "from budget where session_key = ?"
-    )
-    return _count(db, query, key)
-
-
-def _count(db: MessagesDb, query: str, *params: object) -> int:
-    """A read-only count on ``messages.db``; 0 when the base cannot be read."""
-    try:
-        with closing(sqlite3.connect(f"{db.path.as_uri()}?mode=ro", uri=True, timeout=5)) as conn:
-            return conn.execute(query, params).fetchone()[0]
-    except sqlite3.Error:
-        return 0
-
-
-def claude_key(session_id: str) -> str:
-    """The store's session key ``claude|<account>|<session_id>`` (see ``Identity.key``)."""
-    name = Path(os.environ.get("CLAUDE_CONFIG_DIR", "")).name
-    account = "default" if name in ("", ".claude") else name.removeprefix(".claude-")
-    return f"claude|{account}|{session_id}"
-
-
-def _lease(conn: sqlite3.Connection, key: str) -> str | None:
-    row = conn.execute("select token from waiters where session_key = ?", (key,)).fetchone()
-    return row[0] if row else None
-
-
-def _claim(conn: sqlite3.Connection, key: str, token: str) -> None:
-    """Take the session's lease: a waiter that finds another token exits."""
-    conn.execute("begin immediate")
-    conn.execute(
-        "insert or replace into waiters (session_key, token, started) values (?, ?, ?)",
-        (key, token, datetime.now(UTC).isoformat()),
-    )
-    conn.execute("commit")
-
-
-def _release(conn: sqlite3.Connection, key: str, token: str) -> None:
-    conn.execute("delete from waiters where session_key = ? and token = ?", (key, token))
-
-
-def _notice(address: str, rows: list[tuple[str, int]]) -> str:
-    """The wake-up line: counts and senders, never a body."""
-    urgent = sum(urgent for _, urgent in rows)
-    senders = ", ".join(dict.fromkeys(sender for sender, _ in rows))
-    head = f"episteme · messages: {len(rows)} new" + (f" ({urgent} urgent)" if urgent else "")
-    text = f'{head} for {address} from {senders}. Call messages(action="inbox").'
-    return text + " Urgent: pause at the next safe point and answer." if urgent else text
-
-
-def _deliver(conn: sqlite3.Connection, db: MessagesDb, key: str) -> str:
-    """Move the session's ``pending`` deliveries to ``notified``; the notice, or "" if none."""
-    conn.execute("begin immediate")
-    try:
-        rows = conn.execute(
-            "select m.id, m.sender, m.urgent from deliveries d "
-            "join messages m on m.id = d.message_id "
-            "where d.session_key = ? and d.state = 'pending' and m.created >= ? order by m.id",
-            (key, _cutoff(db)),
-        ).fetchall()
-        conn.executemany(
-            "update deliveries set state = 'notified', notified_at = ? "
-            "where message_id = ? and session_key = ? and state = 'pending'",
-            [(datetime.now(UTC).isoformat(), row[0], key) for row in rows],
-        )
-        found = conn.execute("select address from sessions where key = ?", (key,)).fetchone()
-    finally:
-        conn.execute("commit")
-    return _notice(found[0] if found else key, [(row[1], row[2]) for row in rows]) if rows else ""
-
-
-def _poll(conn: sqlite3.Connection, db: MessagesDb, key: str, token: str) -> int:
-    deadline = time.monotonic() + WAIT_LIMIT
-    while time.monotonic() < deadline:
-        try:
-            holder = _lease(conn, key)
-            if holder not in (None, token):  # another waiter of the session took over
-                return 0
-            if holder is None:  # the server's cleanup removed it: take it again
-                _claim(conn, key, token)
-            text = _deliver(conn, db, key) if pending(db, key) else ""
-        except sqlite3.OperationalError:  # locked for longer than busy_timeout: try again
-            text = ""
-        if text:
-            print(text, file=sys.stderr)
-            return 2
-        time.sleep(WAIT_POLL)
-    return 0
-
-
-def wait(data: dict[str, Any]) -> int:
-    """Claude's ``Stop`` waiter: exit 2 with the notice when a message arrives, else 0.
-
-    It returns 0 at once in a headless session (``claude_headless``): no one to wake there.
-    It is the only writer outside the server: ``waiters`` and ``deliveries.state``.
-    """
-    if claude_headless():
-        return 0
-    root = Path(data["cwd"]) if data.get("cwd") else None
-    db = messages_db(root, "claude")
-    if not db or not data.get("session_id"):
-        return 0
-    key, token = claude_key(data["session_id"]), uuid.uuid4().hex
-    with closing(sqlite3.connect(db.path, timeout=5, isolation_level=None)) as conn:
-        conn.execute("pragma busy_timeout = 5000")
-        _claim(conn, key, token)
-        try:
-            return _poll(conn, db, key, token)
-        finally:
-            _release(conn, key, token)
-
-
-def agy_key(conversation_id: str) -> str:
-    """The store's session key of an agy conversation: ``agy||<conversationId>``."""
-    return f"agy||{conversation_id}"
-
-
-def copilot_key(session_id: str) -> str:
-    """``copilot||<sessionId>``: the server's key too (from ``COPILOT_AGENT_SESSION_ID``)."""
-    return f"copilot||{session_id}"
-
-
-def inbox_args(
-    client: str, event: str, data: dict[str, Any], db: MessagesDb | None
-) -> dict[str, Any] | None:
-    """``context(mode="messages")`` for this hook, or None when there is nothing to do."""
-    if db is None:
-        return None
-    if client == "copilot":
-        return _copilot_inbox(event, data, db)
-    return _agy_inbox(event, data, db) if client == "agy" else None
-
-
-def _agy_inbox(event: str, data: dict[str, Any], db: MessagesDb) -> dict[str, Any] | None:
-    """``context(mode="messages")`` for an agy ``PreInvocation``, or None with nothing to do.
-
-    The server is started only with a ``pending`` delivery, or on the first model call of a
-    new message from the person (not agy's continuation after a ``Stop`` ``continue``: see
-    ``continues``) when the anti-loop budget needs its reset
-    (``UserPromptSubmit`` with the prompt: the server has no ``PreInvocation``). Later model
-    calls go as ``PostToolBatch``.
-    """
-    if event != "PreInvocation":
-        return None
-    session = data.get("conversationId")
-    if not session:
-        return None
-    prompt = data.get("lastUserInput") or ""
-    # a missing invocationNum never counts as the person's message: no budget reset
-    continued = continues(session, prompt)  # used up on any model call, first or not
-    first = data.get("invocationNum") == 0 and not continued
-    if not _inbox_due(db, agy_key(session), first):
-        return None
-    return _messages_args(session, prompt if first else None)
-
-
-def _copilot_inbox(event: str, data: dict[str, Any], db: MessagesDb) -> dict[str, Any] | None:
-    """``context(mode="messages")`` for Copilot, when due (as in agy: see ``_agy_inbox``)."""
-    session = _copilot_session(data)
-    if event not in COPILOT_INBOX_EVENTS or not session:
-        return None
-    first = event == "userPromptSubmitted"
-    if not _inbox_due(db, copilot_key(session), first):
-        return None
-    return _messages_args(session, (data.get("prompt") or "") if first else None)
-
-
-def _copilot_session(data: dict[str, Any]) -> str | None:
-    """The hook's ``sessionId``; None in a sub-agent's hook (``agentId``: a child session)."""
-    return None if data.get("agentId") else data.get("sessionId")
-
-
-def _messages_args(session: str, prompt: str | None) -> dict[str, Any]:
-    """``PostToolBatch`` mid-turn; ``UserPromptSubmit`` with the person's ``prompt``."""
-    if prompt is None:
-        return {"mode": "messages", "session": session, "hook_event": "PostToolBatch"}
-    return {"mode": "messages", "session": session, "hook_event": "UserPromptSubmit",
-            "prompt": prompt}  # fmt: skip
-
-
-def agy_budget_dir() -> Path:
-    """Where the hook marks, per agy conversation, a ``Stop`` that continued the turn.
-
-    ``$XDG_CACHE_HOME`` only when absolute (the XDG rule), else ``~/.cache``.
-    """
-    base = Path(os.environ.get("XDG_CACHE_HOME") or "")
-    base = base if base.is_absolute() else Path.home() / ".cache"
-    return base / "episteme" / "agy-budget"
-
-
-def _mark_path(session: str) -> Path:
-    return agy_budget_dir() / hashlib.sha256(session.encode()).hexdigest()[:32]
-
-
-def _prompt_hash(prompt: str) -> str:
-    return hashlib.sha256(prompt.encode()).hexdigest()
-
-
-def mark_continuation(session: str, prompt: str) -> None:
-    """Note that ``Stop`` continued the conversation while ``prompt`` was the person's last.
-
-    Only a hash, owner-only. An I/O error only costs the mark (a reset may slip through).
-    """
-    path = _mark_path(session)
-    try:
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        path.write_text(_prompt_hash(prompt), encoding="utf-8", newline="")
-        path.chmod(0o600)
-    except OSError as exc:
-        print(f"episteme-hook: {type(exc).__name__}: {exc}", file=sys.stderr)
-
-
-def continues(session: str, prompt: str) -> bool:
-    """Whether this first model call is agy's continuation after a ``Stop`` ``continue``.
-
-    It is when ``mark_continuation`` left a mark with the same prompt. The next model call
-    of the conversation uses the mark up, whatever its ``invocationNum``, so a later message
-    from the person (even the same words) resets the budget.
-    """
-    path = _mark_path(session)
-    try:
-        mark = path.read_text(encoding="utf-8")
-        path.unlink()
-    except OSError:
-        return False
-    return mark == _prompt_hash(prompt)
-
-
-def _inbox_due(db: MessagesDb, key: str, first: bool) -> bool:
-    """A ``pending`` delivery, or a used budget on the first model call of a message."""
-    if pending(db, key):
-        return True
-    return first and budget_used(db, key) > 0
-
-
-def agy_stop(
-    params: StdioServerParameters, db: MessagesDb | None, data: dict[str, Any]
-) -> dict[str, Any]:
-    """agy's ``Stop``: ``{"decision": "continue", "reason": <notice>}`` when a message is due.
-
-    First an urgent message without ``done`` that may still owe a reminder (the server's
-    ``remind`` caps them, since agy's ``continuationActive`` is always false); if the server
-    has nothing to say, it waits up to ``agy_wait_seconds`` for a ``pending`` delivery. Never
-    after a cancel or in a ``-p`` session. Anything else is ``{}``.
-    """
-    if db is None or not _may_continue(data):
-        return {}
-    session = data["conversationId"]
-    key = agy_key(session)
-    text = _stop_notice("agy", params, session) if open_urgent(db, key) else ""
-    if not text and _arrives(db, key):
-        text = _stop_notice("agy", params, session)
-    if not text:
-        return {}
-    mark_continuation(session, data.get("lastUserInput") or "")  # not a new prompt: no reset
-    return {"decision": "continue", "reason": text}
 
 
 def _stop_notice(client: str, params: StdioServerParameters, session: str) -> str:
@@ -738,41 +400,6 @@ def _stop_notice(client: str, params: StdioServerParameters, session: str) -> st
     args = {"mode": "messages", "session": session, "hook_event": "Stop"}
     (raw,), _ = asyncio.run(asyncio.wait_for(call_context(client, params, [args]), TIMEOUT))
     return message_reply(raw)[0]
-
-
-def copilot_stop(
-    params: StdioServerParameters, db: MessagesDb | None, data: dict[str, Any]
-) -> dict[str, Any]:
-    """Copilot's ``agentStop``: ``{"decision": "block", "reason": <text>}`` for an urgent message.
-
-    Only with an urgent delivery not seen yet, or seen without ``done`` and still owed a
-    reminder (the server's ``remind`` caps them at 2). Never in a sub-agent or with
-    ``copilot -p``, and it never waits: anything else is ``{}``.
-    """
-    session = _copilot_session(data)
-    if db is None or not session:
-        return {}
-    if copilot_headless() or not open_urgent(db, copilot_key(session)):
-        return {}
-    text = _stop_notice("copilot", params, session)
-    return {"decision": "block", "reason": text} if text else {}
-
-
-def _may_continue(data: dict[str, Any]) -> bool:
-    """A conversation the person did not cancel, in a terminal (never ``agy -p``)."""
-    if not data.get("conversationId") or data.get("terminationReason") == "USER_CANCELED":
-        return False
-    return agy_interactive()
-
-
-def _arrives(db: MessagesDb, key: str) -> bool:
-    """Whether a ``pending`` delivery is there, or comes within ``agy_wait_seconds``."""
-    deadline = time.monotonic() + db.agy_wait_seconds
-    while not pending(db, key):
-        if time.monotonic() >= deadline:
-            return False
-        time.sleep(AGY_POLL)
-    return True
 
 
 def run(client: str, event: str, data: dict[str, Any]) -> tuple[dict[str, Any], str]:
@@ -785,11 +412,41 @@ def run(client: str, event: str, data: dict[str, Any]) -> tuple[dict[str, Any], 
     if not params:
         return {}, ""
     event = data.get("hookEventName") or event
-    db = messages_db(root, client)
+    module = messages()
     if event == STOP_EVENTS[client]:  # agy's Stop or Copilot's agentStop
-        return (agy_stop if client == "agy" else copilot_stop)(params, db, data), ""
-    inbox = inbox_args(client, event, data, db)
+        return (_stop(module, client, params, data) if module else {}), ""
+    inbox = _inbox(module, client, event, data)
     return _answer(client, params, arguments(client, event, data), inbox)
+
+
+def _inbox(
+    module: ModuleType | None, client: str, event: str, data: dict[str, Any]
+) -> dict[str, Any] | None:
+    """``context(mode="messages")`` for this hook, or None (also without the module)."""
+    if module is None:
+        return None
+    db = module.messages_db(project_root(client, data), CONFIG[client])
+    return module.inbox_args(client, event, data, db)
+
+
+def _stop(
+    module: ModuleType, client: str, params: StdioServerParameters, data: dict[str, Any]
+) -> dict[str, Any]:
+    """agy's ``Stop`` or Copilot's ``agentStop``, with the server's notice for the session."""
+    db = module.messages_db(project_root(client, data), CONFIG[client])
+    notice = functools.partial(_stop_notice, client, params)
+    if client == "agy":
+        return module.agy_stop(db, data, notice, agy_interactive)
+    return module.copilot_stop(db, data, notice, copilot_headless)
+
+
+def wait(data: dict[str, Any]) -> int:
+    """Claude's ``Stop`` waiter (``episteme-messages.py``): exit 2 with the notice, else 0.
+
+    It returns 0 at once in a headless session (``claude_headless``): no one to wake there.
+    """
+    module = None if claude_headless() else messages()
+    return module.wait(data) if module else 0
 
 
 def _answer(

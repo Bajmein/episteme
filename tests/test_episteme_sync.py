@@ -14,6 +14,7 @@ ROOT = Path(__file__).parents[1]
 PLUGIN = ROOT / "plugin"
 SCRIPT = PLUGIN / "hooks" / "episteme-sync.py"
 HOOK = PLUGIN / "hooks" / "episteme-hook.py"
+MESSAGES = PLUGIN / "hooks" / "episteme-messages.py"
 TEMPLATE = json.loads((PLUGIN / "skills" / "setup" / "settings.json").read_text("utf-8"))
 AGY_HOOKS = json.loads((PLUGIN / "skills" / "agy" / "hooks.json").read_text("utf-8"))
 COPILOT_HOOKS = (PLUGIN / "skills" / "copilot" / "episteme.json").read_text("utf-8")
@@ -96,8 +97,8 @@ def test_agy_and_copilot_copies_are_brought_up_to_date(home: Path, project: Path
     _sync(home, "--project", str(project))
 
     for folder in (".agents", ".github"):
-        copy = project / folder / "hooks" / "episteme-hook.py"
-        assert copy.read_bytes() == HOOK.read_bytes()
+        for source in (HOOK, MESSAGES):
+            assert (project / folder / "hooks" / source.name).read_bytes() == source.read_bytes()
     assert _load(project / ".agents" / "hooks.json") == AGY_HOOKS
     tools = _load(project / ".agents" / "mcp_config.json")["mcpServers"]["episteme"]["tools"]
     assert {name: tools[name] for name in EAGER} == {name: {"eager": True} for name in EAGER}
@@ -341,7 +342,20 @@ def test_root_walks_into_every_project(home: Path, tmp_path: Path) -> None:
     _sync(home, "--root", str(tmp_path / "work"))
 
     for folder in (first, second):
-        assert (folder / ".agents" / "hooks" / "episteme-hook.py").read_bytes() == HOOK.read_bytes()
+        for source in (HOOK, MESSAGES):
+            assert (folder / ".agents" / "hooks" / source.name).read_bytes() == source.read_bytes()
+
+
+def test_an_old_agy_copy_without_the_messages_module_gains_it(home: Path, project: Path) -> None:
+    _agy_project(project)
+    hooks = project / ".agents" / "hooks"
+    assert not (hooks / MESSAGES.name).exists()
+
+    out = _sync(home, "--project", str(project))
+
+    assert sorted(path.name for path in hooks.iterdir()) == [HOOK.name, MESSAGES.name]
+    assert (hooks / MESSAGES.name).read_bytes() == MESSAGES.read_bytes()
+    assert MESSAGES.name in out
 
 
 FAKE = """#!{python}

@@ -119,10 +119,15 @@ def test_agy_session_start_injects_the_welcome_as_a_nested_system_message(
     assert text.startswith("episteme · welcome\n")
 
 
+@pytest.mark.parametrize("lone", [False, True])  # True: a copy without episteme-messages.py
 def test_copilot_session_start_returns_the_welcome_as_additional_context(
-    tmp_path: Path, vault: Path
+    tmp_path: Path, vault: Path, monkeypatch: pytest.MonkeyPatch, lone: bool
 ) -> None:
     project = _project(tmp_path, vault, "copilot")
+    if lone:
+        (copy := tmp_path / "lone" / SCRIPT.name).parent.mkdir()
+        copy.write_bytes(SCRIPT.read_bytes())
+        monkeypatch.setitem(globals(), "SCRIPT", copy)
 
     out = _run("copilot", "sessionStart", _copilot(project, source="new"), project)
 
