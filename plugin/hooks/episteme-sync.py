@@ -133,7 +133,7 @@ def _copy_hook(report: Report, folder: Path) -> None:
 def has_agy(root: Path) -> bool:
     hooks = root / ".agents" / "hooks.json"
     return (root / ".agents" / "hooks" / "episteme-hook.py").is_file() or (
-        hooks.is_file() and "episteme" in _json(hooks)
+        "episteme" in _json_or_empty(hooks)
     )
 
 
@@ -147,10 +147,11 @@ def sync_agy(report: Report, root: Path) -> None:
     global_config = Path.home() / ".gemini" / "config" / "mcp_config.json"
     try:  # only a notice: a broken global file must not stop the project
         servers = _json_or_empty(global_config).get("mcpServers", {})
-    except ValueError as exc:
+        found = "episteme" in servers
+    except (ValueError, AttributeError, TypeError) as exc:
         report.warn(f"{global_config}: {type(exc).__name__}: {exc}")
         return
-    if "episteme" in servers:
+    if found:
         report.warn(f"{global_config} define episteme y tapa el de {root} (quítalo)")
 
 
