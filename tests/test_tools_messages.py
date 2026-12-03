@@ -123,6 +123,18 @@ async def test_urgent_message_travels_from_agy_to_claude_and_back(vault: Path) -
     assert [m["body"] for m in inbox_a] == ["done it"]
 
 
+async def test_who_returns_a_full_address_others_can_send_to(vault: Path) -> None:
+    _enable(vault)
+    async with peer(vault, "claude-code") as b, peer(vault, "agy-test", AGY_META) as a:
+        await b.hook("UserPromptSubmit", prompt="hi")
+        you = (await b.ok("messages", action="who"))["you"]
+        await a.ok("messages", action="send", to=you, body="to your address")
+        inbox = (await b.ok("messages", action="inbox"))["messages"]
+
+    assert you.startswith("claude-proton.fabrik.")
+    assert [m["body"] for m in inbox] == ["to your address"]
+
+
 async def test_reply_marks_the_original_done(vault: Path) -> None:
     _enable(vault)
     async with peer(vault, "claude-code") as b, peer(vault, "agy-test", AGY_META) as a:
@@ -290,7 +302,7 @@ async def test_copilot_sends_with_the_session_id_of_its_environment(vault: Path)
         keys = {row[0] for row in conn.execute("select key from sessions")}
 
     assert keys == {"agy||conv-agy", "copilot||cop-1"}  # the key episteme-hook.py builds
-    assert listed["you"] == "copilot"
+    assert listed["you"] == mine
     assert sent["recipients"] == [agy]
     assert inbox_a[0]["from"] == mine
     assert mine.startswith("copilot.fabrik.")
