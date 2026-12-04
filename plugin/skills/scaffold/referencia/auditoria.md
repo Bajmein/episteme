@@ -39,10 +39,8 @@ Cada hallazgo se informa con su evidencia: `ruta:línea` del archivo y `ruta:lí
 
 ## `.github/`
 
-- Existen `CONTRIBUTING.md`, `ESTILO.md`, `pull_request_template.md` y `.gitmessage`. Si falta alguno, se informa.
+- Existen `CONTRIBUTING.md` y `ESTILO.md`. Si falta alguno, se informa.
 - `CONTRIBUTING.md`: ramas, commits (idioma, formato, atómicos, `git add` por ruta), forma de mezclar, CHANGELOG en el mismo PR y los comandos de antes del commit, que existen y coinciden con el CI.
-- `.gitmessage` solo tiene líneas de comentario.
-- `git config commit.template` apunta a `.github/.gitmessage` (config local: solo se informa).
 
 ## `.claude/rules/`
 

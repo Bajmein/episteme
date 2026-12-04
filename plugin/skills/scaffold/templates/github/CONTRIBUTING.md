@@ -7,7 +7,6 @@
 
 ```sh
 {{instalar}}
-git config commit.template .github/.gitmessage
 ```
 
 ## Antes de abrir un PR
@@ -21,14 +20,14 @@ Los mismos comandos que corre el CI, todos en verde:
 ## Commits y ramas
 
 - Ramas `<tipo>/<tema-en-kebab>`, por ejemplo `fix/search-empty-query`. Una rama y un PR por tema, sin mezclar.
-- Commits en inglés, con [Conventional Commits](https://www.conventionalcommits.org/) y en imperativo: `feat(search): …`, `fix: …`, `docs: …`. La primera línea, de 72 caracteres o menos; el cuerpo explica el porqué. La plantilla `.github/.gitmessage` lista los tipos.
+- Commits en inglés, con [Conventional Commits](https://www.conventionalcommits.org/) y en imperativo: `feat(search): …`, `fix: …`, `docs: …`. La primera línea, de 72 caracteres o menos; el cuerpo explica el porqué. Los tipos y el formato, en `/episteme:convenciones`.
 - Commits atómicos: un cambio lógico por commit, con los identificadores literales (funciones, archivos) para encontrarlo con `git log --grep` y `-S`.
 - Los archivos se añaden por ruta (`git add <ruta>`), nunca con `git add -A`. Antes del push, nada fuera del stage: `git status` limpio.
 - Si el commit lo hace Claude, lleva el trailer `Co-Authored-By`.
 
 ## Pull requests
 
-- El cuerpo sigue la plantilla (`.github/pull_request_template.md`); `Closes #N` si cierra un issue.
+- El cuerpo sigue `/episteme:convenciones`; `Closes #N` si cierra el issue entero, si no `Part of #N`.
 - Se mezcla con squash: `gh pr merge --squash --delete-branch`. El título del PR es el mensaje del commit final, así que lleva el formato de Conventional Commits.
 
 ## Documentación y registro de cambios
