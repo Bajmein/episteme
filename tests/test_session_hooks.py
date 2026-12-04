@@ -310,6 +310,7 @@ async def test_restore_after_compact_without_gate_still_orders_the_extraction(
     async with mcp_client(vault) as c:
         await c.ok("session", action="save", title="Hilo", body=BODY)
         await _gate(c, session="otra")
+    async with mcp_client(vault) as c:  # the session id is write-once per process
         context = await _restore_order_of(c, "abc-1")
 
     assert "lanza en segundo plano el agente episteme:extractor" in context

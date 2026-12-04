@@ -14,8 +14,9 @@ import re
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from episteme import hookmode
+from episteme.engine import reject_shown_cut, shown_content
 from episteme.errors import NOT_FOUND, EpistemeError, invalid
-from episteme.markdown import clip_at_newline, compose, parse
+from episteme.markdown import clip_with_mark, compose, parse
 from episteme.memory import redact_secrets
 from episteme.memory.schema import _PROJECT_NAME
 from episteme.names import NOT_RESERVED
@@ -162,9 +163,7 @@ def _read(engine: Engine, rel: str) -> tuple[dict[str, Any], str]:
 
 def _clip(text: str) -> str:
     """``text`` cut at a line break so that it fits ``PLAN_MAX`` with the cut mark."""
-    if len(text) <= PLAN_MAX:
-        return text
-    return clip_at_newline(text, PLAN_MAX - len(CUT_MARK)) + CUT_MARK
+    return clip_with_mark(text, PLAN_MAX, CUT_MARK)
 
 
 def _title(text: str, slug: str) -> str:
@@ -209,6 +208,7 @@ def _copy(base: str, args: SaveArgs) -> _Copy:
     text = redact_secrets(args.plan or "").strip()
     if not text:
         raise invalid("plan is empty. Pass the text of the plan.")
+    reject_shown_cut(text)
     slug = slug_for(raw_path)
     body = _clip(text)
     source = hookmode.clean_line(redact_secrets(raw_path), PATH_MAX)
@@ -374,7 +374,13 @@ def show(engine: Engine, project: str, slug: str | None) -> dict[str, Any]:
         return {"plans": plans}
     rel = plan_path(engine, project, slug)
     meta, body = _read(engine, rel)
-    return {**_summary(engine, rel), "status": meta.get("status"), "content": body.strip()}
+    content, truncated = shown_content(body.strip())
+    return {
+        **_summary(engine, rel),
+        "status": meta.get("status"),
+        "content": content,
+        "truncated": truncated,
+    }
 
 
 def archive(engine: Engine, rel: str) -> bool:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from bisect import bisect_left
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
@@ -15,7 +16,7 @@ FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
 HEADING_RE = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$")
 WIKILINK_RE = re.compile(r"\[\[([^\[\]\n]+?)\]\]")
 TAG_RE = re.compile(r"(?:^|(?<=\s))#([\w/-]+)")
-INLINE_CODE_RE = re.compile(r"(`+)(.+?)\1")
+TICKS_RE = re.compile(r"`+")
 # ``#fff``, ``#a1b2c3`` and ``#a1b2c3ff`` are colors, not tags. Hex letters alone also spell
 # words (``#bad``, ``#cafe``, ``#decade``), so a color needs a digit or a single repeated letter.
 HEX_COLOR_RE = re.compile(r"(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
@@ -178,17 +179,57 @@ def frontmatter_tags(fm: dict[str, Any]) -> list[str]:
 # -- body scanning -----------------------------------------------------------
 
 
+def _code_spans(text: str) -> list[tuple[int, int]]:
+    """Spans of the inline code in ``text``, in one linear pass.
+
+    A span is a run of backticks up to the next run of the same length on the same line, with at
+    least one character between them.
+    """
+    runs = [m.span() for m in TICKS_RE.finditer(text)]
+    newlines = [i for i, c in enumerate(text) if c == "\n"] if "\n" in text else []
+    next_same: list[int | None] = [None] * len(runs)
+    last_by_length: dict[int, int] = {}
+    for i in range(len(runs) - 1, -1, -1):
+        length = runs[i][1] - runs[i][0]
+        next_same[i] = last_by_length.get(length)
+        last_by_length[length] = i
+    spans: list[tuple[int, int]] = []
+    i = 0
+    while i < len(runs):
+        j = next_same[i]
+        if j is not None and _same_line(newlines, runs[i][1], runs[j][0]):
+            spans.append((runs[i][0], runs[j][1]))
+            i = j
+        i += 1
+    return spans
+
+
+def _same_line(newlines: list[int], start: int, end: int) -> bool:
+    """Whether no line break falls in ``text[start:end]``, given the sorted ``newlines``."""
+    k = bisect_left(newlines, start)
+    return k == len(newlines) or newlines[k] >= end
+
+
+def _in_spans(spans: list[tuple[int, int]], pos: int, cursor: int) -> tuple[bool, int]:
+    """Whether ``pos`` is inside a span, and the span index to resume from (``pos`` only grows)."""
+    while cursor < len(spans) and spans[cursor][1] <= pos:
+        cursor += 1
+    return cursor < len(spans) and spans[cursor][0] <= pos, cursor
+
+
 def _split_comments(line: str, in_comment: bool) -> tuple[str, str, bool]:
     """Split a line into its visible text and its ``%% … %%`` text.
 
     A ``%%`` inside an inline code span is plain text, not a comment marker.
     """
-    code = [m.span() for m in INLINE_CODE_RE.finditer(line)]
+    code = _code_spans(line)
     visible: list[str] = []
     hidden: list[str] = []
     start = 0
+    cursor = 0
     for m in re.finditer("%%", line):
-        if any(a <= m.start() < b for a, b in code):
+        inside, cursor = _in_spans(code, m.start(), cursor)
+        if inside:
             continue
         (hidden if in_comment else visible).append(line[start : m.start()])
         in_comment = not in_comment
@@ -198,7 +239,13 @@ def _split_comments(line: str, in_comment: bool) -> tuple[str, str, bool]:
 
 
 def _strip_inline_code(text: str) -> str:
-    return INLINE_CODE_RE.sub(lambda m: " " * len(m.group(0)), text)
+    out: list[str] = []
+    pos = 0
+    for a, b in _code_spans(text):
+        out += [text[pos:a], " " * (b - a)]
+        pos = b
+    out.append(text[pos:])
+    return "".join(out)
 
 
 def parse_wikilink(inner: str) -> tuple[str, str | None, str | None, str | None]:
@@ -524,6 +571,13 @@ def clip_at_newline(text: str, limit: int) -> str:
         return text
     cut = text.rfind("\n", 0, limit + 1)
     return text[: cut if cut > 0 else limit]
+
+
+def clip_with_mark(text: str, limit: int, mark: str) -> str:
+    """``text`` cut at a line break, with ``mark`` at the end, so that it fits ``limit``."""
+    if len(text) <= limit:
+        return text
+    return clip_at_newline(text, limit - len(mark)) + mark
 
 
 def slugify(text: str, limit: int = SLUG_LIMIT) -> str:

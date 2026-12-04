@@ -32,6 +32,7 @@ RECALL_MIN_HIT_TERMS = 2  # terms a memory must hold, unless the message has few
 RECALL_FEW_TERMS = 3
 RECALL_FOREIGN_MAX = 2  # recalled memories of another project of the group, at most
 RECALL_AGAIN_AFTER = 10  # messages after which a recalled memory can be suggested again
+PROMPT_MAX = 20_000  # characters of a message or reply that recall reads; the rest is cut
 REPLY_TERMS = 20  # identifier words kept from the agent's last reply (Stop hook)
 # Messages Claude Code itself puts in ${prompt}: background task results, messages from
 # other sessions or subagents, and the summary that continues a compacted conversation.
@@ -233,7 +234,7 @@ def _is_noise(term: str) -> bool:
 
 def _recall_terms(prompt: str) -> list[str]:
     """Distinct content words of the user's message (a slash command's name is dropped)."""
-    prompt = _strip_command(prompt)
+    prompt = _strip_command(prompt[:PROMPT_MAX])
     if not prompt or prompt == "${prompt}":
         return []
     terms: list[str] = []
@@ -244,9 +245,14 @@ def _recall_terms(prompt: str) -> list[str]:
     return terms[:RECALL_TERMS]
 
 
-# An e-mail, code in backticks, a path (with "/") or a dotted name (domain, file).
+# An e-mail, code in backticks, a path (with "/") or a dotted name (domain, file). Possessive
+# quantifiers and a lookbehind per alternative (a match can only start where its character run
+# does) keep the scan linear: the runs never overlap, so there is nothing to backtrack into.
 _IDENTIFIER = re.compile(
-    r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+|`[^`\n]+`|[\w.~-]*/[\w./-]+|\w[\w-]*(?:\.\w[\w-]*)+"
+    r"(?<![\w.+-])[\w.+-]++@[\w-]++(?:\.[\w-]++)++"
+    r"|`[^`\n]+`"
+    r"|(?<![\w.~-])[\w.~-]*+/[\w./-]++"
+    r"|(?<![\w-])-*+\w[\w-]*+(?:\.\w[\w-]*+)++"
 )
 _SENTENCE = re.compile(r"(?<=[.!?:])\s+|\n")
 _WORD = re.compile(r"\w+")
@@ -268,6 +274,7 @@ def _reply_terms(reply: str) -> list[str]:
     """Words of the identifiers in the agent's reply: e-mails, paths, dotted names, code, names."""
     if reply.strip() == "${last_assistant_message}":
         return []
+    reply = reply[:PROMPT_MAX]
     pieces = [(m.start(), m.group()) for m in _IDENTIFIER.finditer(reply)]
     pieces += _capitalized(reply)
     terms: list[str] = []

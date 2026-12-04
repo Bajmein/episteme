@@ -33,7 +33,7 @@ episteme guarda una **copia de cada plan** de plan mode de Claude Code. El agent
 
   El cuerpo es el texto del plan.
 
-- **Credenciales y tamaño.** Lo que parezca una credencial en el texto, el título o la ruta se reemplaza por `[credencial omitida]`: se redacta, no se rechaza, porque el plan no se puede perder. El texto se corta en un salto de línea a los 200 000 caracteres, con la marca `[episteme: plan cut at 200,000 characters]`.
+- **Credenciales y tamaño.** Lo que parezca una credencial en el texto, el título o la ruta se reemplaza por `[credencial omitida]`: se redacta, no se rechaza, porque el plan no se puede perder. El texto se corta en un salto de línea a los 200 000 caracteres, con la marca `[episteme: plan cut at 200,000 characters]`. `show` con `slug` devuelve el contenido cortado a 20 000 caracteres, con `truncated: true` si hubo corte; la copia entera sigue en `planes/` (se lee con `read`).
 - Si Claude Code no sustituye una variable (llega `${tool_input.plan}` tal cual), no se guarda nada.
 
 ## Quién lo ve
