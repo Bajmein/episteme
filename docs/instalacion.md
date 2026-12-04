@@ -48,7 +48,7 @@ Se instala por HTTPS, sin iniciar sesión en GitHub, con el mismo `.mcp.json` de
 
 ## Los plugins
 
-El repo es también un marketplace de Claude Code con dos plugins. `episteme` que trae las skills (en [`plugin/skills/`](../plugin/skills/)) y el agente `episteme:extractor` (en [`plugin/agents/`](../plugin/agents/extractor.md)), que pone al día el estado de la sesión tras `/compact` o `/clear` cuando un hook lo pide, y un hook `SessionStart` (en [`plugin/hooks/`](../plugin/hooks/hooks.json)) que despierta al modelo para que lo lance sin esperar al siguiente mensaje, y un hook `PreToolUse` que aprueba el comando del script del extractor sin regla de permiso (ver [Estado de la sesión](sesion.md)). El servidor no va en el plugin: se sigue registrando en el `.mcp.json` de cada proyecto, fijado a un tag. `episteme-docs` (en [`plugin-docs/`](../plugin-docs/)) trae solo la skill `/episteme-docs:docs` y es opcional: sirve si el vault tiene suites de documentación (zonas `mode = "docs"`); depende de `episteme`, que se instala con él.
+El repo es también un marketplace de Claude Code con dos plugins. `episteme` que trae las skills (en [`plugin/skills/`](../plugin/skills/)) y el agente `episteme:extractor` (en [`plugin/agents/`](../plugin/agents/extractor.md)), que pone al día el estado de la sesión tras `/compact` o `/clear` cuando un hook lo pide, y un hook `SessionStart` (en [`plugin/hooks/`](../plugin/hooks/hooks.json)) que despierta al modelo para que lo lance sin esperar al siguiente mensaje, otro `SessionStart` que da al modelo el estado del trabajo en git y GitHub (ver [Estado del trabajo](hooks.md#estado-del-trabajo)), y un hook `PreToolUse` que aprueba el comando del script del extractor sin regla de permiso (ver [Estado de la sesión](sesion.md)). El servidor no va en el plugin: se sigue registrando en el `.mcp.json` de cada proyecto, fijado a un tag. `episteme-docs` (en [`plugin-docs/`](../plugin-docs/)) trae solo la skill `/episteme-docs:docs` y es opcional: sirve si el vault tiene suites de documentación (zonas `mode = "docs"`); depende de `episteme`, que se instala con él.
 
 ```bash
 claude plugin marketplace add Bajmein/episteme
@@ -103,7 +103,7 @@ Deja definida la base de un proyecto. La invoca la persona (`/episteme:scaffold`
   |---|---|---|
   | `reglas-python` | Reglas de estilo, pruebas y seguridad en `.claude/rules/python-*.md` | `pyproject.toml` |
   | `serena-python` | Regla y hook para usar Serena con ty, `.serena/` y sus permisos y hooks | `uv.lock`, `ty` en el grupo `dev`, `serena` y `serena-hooks` en el `PATH` |
-  | `session-brief` | Hook de `SessionStart` con el estado del trabajo (rama, tags, CHANGELOG, PR e issues por `gh`), el mapa de módulos Python y el índice de reglas | Ninguna |
+  | `session-brief` | Hook de `SessionStart` con el mapa de módulos Python y el índice de reglas (el estado de git y GitHub lo da el hook `work-state.py` del plugin) | Ninguna |
   | `doc-review` | Hook de `SessionStart` que avisa cuando `README.md` o `CLAUDE.md` llevan tiempo y actividad sin revisar | `README.md` o `CLAUDE.md` |
   | `claude-local` | `CLAUDE.local.md` con el índice de la config local | Se crea con cualquier otro módulo |
 

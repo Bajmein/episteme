@@ -78,7 +78,7 @@ Locales por defecto: sus rutas van a `.git/info/exclude` y se indexan en `CLAUDE
 | --- | --- | --- |
 | `reglas-python` | `rules/python/{style,testing,security}.md` → `.claude/rules/python-{style,testing,security}.md` | Hay `pyproject.toml`. `{{requires_python}}` sale de `requires-python` |
 | `serena-python` | `rules/python/serena.md` → `.claude/rules/python-serena.md`; `hooks/python-serena.py` → `.claude/hooks/`; `serena/project.yml` y `serena/ty-lsp.sh` → `.serena/` (`chmod +x`); `settings/serena-python.json` | `uv.lock`, `ty` en el grupo `dev`, y `serena` y `serena-hooks` en el PATH (`command -v`). Si falta alguna, se informa y no se instala. Después: `serena project health-check .` |
-| `session-brief` | `hooks/session-brief.py` → `.claude/hooks/`; `settings/session-brief.json` | Ninguna. Rellena `MAP_DIRS` con las carpetas de código Python detectadas (vacía si no hay Python) y `BASE_BRANCH` con la rama principal |
+| `session-brief` | `hooks/session-brief.py` → `.claude/hooks/`; `settings/session-brief.json` | Ninguna. Rellena `MAP_DIRS` con las carpetas de código Python detectadas (vacía si no hay Python). Da el mapa y el índice de reglas; el estado de git y GitHub lo da el hook `work-state.py` del plugin |
 | `doc-review` | `hooks/doc-review.py` → `.claude/hooks/`; `settings/doc-review.json` | Hay `README.md` o `CLAUDE.md`. Pregunta `MODE` (`auto` por defecto, o `propose`) y si añade otros documentos a `DOCS` |
 | `claude-local` | `CLAUDE.local.md` | Se crea, o se completa, cuando se instala cualquier otro módulo |
 

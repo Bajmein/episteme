@@ -6,7 +6,6 @@ import json
 import os
 import re
 import runpy
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -155,24 +154,28 @@ def test_session_brief_returns_context_on_a_python_repo(python_repo: Path) -> No
     assert done.returncode == 0
     context = json.loads(done.stdout)["hookSpecificOutput"]["additionalContext"]
     assert "`pkg/core.py`: Core of the package." in context
-    assert "Something new." in context
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="builds a PATH of symlinks")
-def test_session_brief_works_without_gh(python_repo: Path, tmp_path: Path) -> None:
-    git = shutil.which("git")
-    assert git is not None
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    (bin_dir / "git").symlink_to(git)
-    env = {**os.environ, "CLAUDE_PROJECT_DIR": str(python_repo), "PATH": str(bin_dir)}
+def test_session_brief_leaves_the_work_state_to_the_plugin(python_repo: Path) -> None:
+    env = {**os.environ, "CLAUDE_PROJECT_DIR": str(python_repo), "NO_COLOR": "1"}
 
-    done = _run_hook("session-brief.py", stdin="{}", env=env)
+    done = _run_hook("session-brief.py", stdin='{"source": "startup"}', env=env)
 
     assert done.returncode == 0
     output = json.loads(done.stdout)
-    assert "Rama:" in output["hookSpecificOutput"]["additionalContext"]
-    assert "gh" not in output["systemMessage"]
+    context = output["hookSpecificOutput"]["additionalContext"]
+    assert "Estado del trabajo" not in context
+    assert "Rama:" not in context
+    assert "estado del trabajo" not in output["systemMessage"]
+
+
+def test_session_brief_settings_skip_resume_and_fork() -> None:
+    settings = json.loads(
+        (TEMPLATES / "settings" / "session-brief.json").read_text(encoding="utf-8")
+    )
+
+    [group] = settings["hooks"]["SessionStart"]
+    assert group["matcher"] == "startup|clear|compact"
 
 
 @pytest.mark.parametrize("stdin", ["", "{}"])

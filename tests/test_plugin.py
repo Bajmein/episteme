@@ -227,6 +227,23 @@ def test_stop_waiter_wakes_the_idle_model_with_a_four_hour_timeout() -> None:
     assert stop["command"].endswith("episteme-hook.py\" --client claude --event Stop --wait")
 
 
+def test_work_state_hook_runs_on_every_session_start() -> None:
+    hooks = _json(PLUGIN / "hooks" / "hooks.json")
+
+    [group] = [
+        g for g in hooks["hooks"]["SessionStart"]
+        if any("work-state.py" in h["command"] for h in g["hooks"])
+    ]
+    [hook] = group["hooks"]
+    assert group["matcher"] == "startup|resume|clear|compact"
+    assert hook["timeout"] == 15
+    assert hook["command"] == (
+        "uv run --no-project --python '>=3.14' python -I "
+        '"${CLAUDE_PLUGIN_ROOT}/hooks/work-state.py"'
+    )
+    assert (PLUGIN / "hooks" / "work-state.py").is_file()
+
+
 EDIT_MATCHER = (
     "Edit|Write|mcp__serena__replace_.*|mcp__serena__insert_.*|mcp__serena__delete_lines"
     "|mcp__serena__rename_symbol|mcp__serena__safe_delete_symbol"

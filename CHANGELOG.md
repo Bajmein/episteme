@@ -4,6 +4,10 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+### Añadido
+
+- Hook `SessionStart` del plugin (`work-state.py`): al empezar, retomar, tras `/clear` y tras `/compact`, da a Claude el estado del trabajo (rama, ramas sin mezclar, worktrees, último tag, «Sin publicar» del CHANGELOG y, con `gh`, PR e issues abiertos). El módulo `session-brief` de `/episteme:scaffold` deja de traerlo y se queda con el mapa de módulos y el índice de reglas (#149).
+
 ### Cambiado
 
 - Las instrucciones del servidor piden guardar el estado de la sesión al acercarse el límite de uso de la cuenta y, en Claude Code, cargar con ToolSearch los tools diferidos (#149).

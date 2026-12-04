@@ -119,6 +119,17 @@ El hook `Stop` de bienvenida corre al terminar cada respuesta del agente. `conte
 
 El recall del `UserPromptSubmit` se salta los mensajes que genera Claude Code y llegan en `${prompt}` como si fueran de la persona: las `<task-notification>` de las tareas en segundo plano, los mensajes de otra sesión o de un subagente («Another Claude session sent a message:» o los que empiezan por `<cross-session-message>`) y el resumen de continuación tras compactar. Esos mensajes no traen memorias ni gastan los identificadores de la respuesta anterior, que quedan para el siguiente mensaje de la persona; sí cuentan como mensaje para los recordatorios y los avisos.
 
+## Estado del trabajo
+
+En Claude Code, el plugin registra en su `hooks.json` un hook `SessionStart` (matcher `startup|resume|clear|compact`, `timeout` de 15 s) que corre `plugin/hooks/work-state.py` con `uv run --no-project --python '>=3.14' python -I`. Solo usa la biblioteca estándar y no arranca el servidor. Lee `cwd` de la entrada del hook y le da al modelo, como `additionalContext` que empieza por `episteme · estado del trabajo`:
+
+- la rama actual, si está al día con su remoto y cuántos archivos tienen cambios sin commit;
+- las ramas locales sin mezclar en `main`, los otros worktrees y el último tag;
+- las entradas de «Sin publicar» (o «Unreleased») de `CHANGELOG.md`, hasta 6;
+- con `gh` instalado, los PR y los issues abiertos (6 s para las dos consultas).
+
+git y gh comparten un presupuesto de 10 s desde que arranca el hook: lo que no termine a tiempo se queda fuera. No lleva `systemMessage`: la persona no ve nada. Cada línea es opcional: si su comando falla, no sale. Fuera de un repo git, o ante cualquier fallo, responde `{}`. Antes lo daba el módulo local `session-brief` de `/episteme:scaffold`, que ahora solo trae el mapa de módulos y el índice de reglas.
+
 ## Aviso de versión nueva
 
 Al abrir una sesión, `plugin/hooks/episteme-hook.py` compara la versión instalada con el último tag `v*` del repo y, si hay una más nueva, se lo dice a la persona (no al modelo):
