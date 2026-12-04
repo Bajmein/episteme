@@ -14,7 +14,7 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ### Quitado
 
-- `stale.yml`, `.editorconfig` y `CODEOWNERS`: nadie más abre PR ni issues, así que sobran (#173).
+- `stale.yml`, `.editorconfig` y `CODEOWNERS`: nadie más abre PR ni issues, así que sobran (#180).
 
 ## [0.36.0] - 2026-12-04
 

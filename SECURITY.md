@@ -24,4 +24,4 @@ episteme es un servidor local que habla por stdio y no usa la red. El vault y su
 
 ## CI
 
-Todo el CI corre en runners de GitHub (`ubuntu-latest` y `windows-latest`), nunca en un equipo propio. Todos los workflows tienen permisos de solo lectura, y los de colaboradores externos exigen aprobación manual: no se aprueba la ejecución de un PR que toca `.github/` sin leerlo entero.
+Todo el CI corre en runners de GitHub (`ubuntu-latest` y `windows-latest`), nunca en un equipo propio. Todos los workflows tienen permisos de solo lectura (salvo `id-token: write` en los jobs `test`, para el OIDC de Codecov), y los de colaboradores externos exigen aprobación manual: no se aprueba la ejecución de un PR que toca `.github/` sin leerlo entero.
