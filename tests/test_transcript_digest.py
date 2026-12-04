@@ -204,3 +204,75 @@ def test_strip_noise_is_linear_on_hostile_input(digest: dict[str, Any], text: st
     digest["_strip_noise"](text[:200_000])
 
     assert time.monotonic() - started < 0.5
+
+
+_REJECTED_TEXT = (
+    "The user doesn't want to proceed with this tool use. The tool use was rejected "
+    "(eg. if it was a file edit, the new_string was NOT written to the file). "
+    "STOP what you are doing and wait for the user to tell you how to proceed."
+)
+_PLAN = [
+    _assistant(
+        "2026-11-18T11:00:00Z",
+        {"type": "tool_use", "name": "ExitPlanMode", "input": {"plan": "p", "planFilePath": "x"}},
+    ),
+    _user(
+        "2026-11-18T11:00:01Z",
+        [{"type": "tool_result", "content": _REJECTED_TEXT, "is_error": True}],
+    ),
+    _user("2026-11-18T11:00:02Z", "[Request interrupted by user for tool use]"),
+]
+
+
+def _plan_digest(
+    tmp_path: Path, digest: dict[str, Any], capsys: pytest.CaptureFixture[str], *after: Any
+) -> str:
+    return _run(digest, capsys, str(_transcript(tmp_path, [*_PLAN, *after])))[1]
+
+
+def test_digest_collapses_approved_plan_with_clean_context(
+    tmp_path: Path, digest: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = _plan_digest(tmp_path, digest, capsys)
+
+    assert "- ExitPlanMode: plan aprobado con contexto limpio" in out
+    assert "- error:" not in out
+    assert "[Request interrupted" not in out
+    assert "- ExitPlanMode()" not in out
+
+
+def test_digest_collapses_plan_before_ignored_records(
+    tmp_path: Path, digest: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    ignored = [
+        {"type": "system", "timestamp": "2026-11-18T11:00:03Z", "content": "x"},
+        _user("2026-11-18T11:00:04Z", "meta", isMeta=True),
+    ]
+    out = _plan_digest(tmp_path, digest, capsys, *ignored)
+
+    assert "- ExitPlanMode: plan aprobado con contexto limpio" in out
+    assert "- error:" not in out
+
+
+def test_digest_keeps_rejected_plan_followed_by_the_person(
+    tmp_path: Path, digest: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = _plan_digest(tmp_path, digest, capsys, _user("2026-11-18T11:00:05Z", "Cambia el paso 2"))
+
+    assert "- error: The user doesn't want to proceed" in out
+    assert "[Request interrupted by user for tool use]" in out
+    assert "plan aprobado con contexto limpio" not in out
+
+
+def test_digest_keeps_rejection_with_feedback(
+    tmp_path: Path, digest: dict[str, Any], capsys: pytest.CaptureFixture[str]
+) -> None:
+    said = _REJECTED_TEXT + " To tell you how to proceed, the user said: use B"
+    feedback = _user(
+        "2026-11-18T11:00:01Z", [{"type": "tool_result", "content": said, "is_error": True}]
+    )
+    path = _transcript(tmp_path, [_PLAN[0], feedback, _PLAN[2]])
+    out = _run(digest, capsys, str(path))[1]
+
+    assert "the user said: use B" in out
+    assert "plan aprobado con contexto limpio" not in out

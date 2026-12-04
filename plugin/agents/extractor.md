@@ -42,6 +42,7 @@ Recibes un encargo de una línea: `desde=<fecha ISO o inicio> estado=<ruta o nue
    Al reescribir:
    - Conserva lo que sigue vigente del estado anterior y suma lo nuevo del resumen. Lo que el resumen contradice, se corrige.
    - Los intentos fallidos van a «Lo que no funcionó», con el error exacto.
+   - La línea `- ExitPlanMode: plan aprobado con contexto limpio…` no es un plan rechazado: no va a «Lo que no funcionó» ni se guarda como memoria.
    - Nada de secretos (claves, tokens, contraseñas): di dónde están guardados. Las personas, por su apellido.
    - Si el estado tiene `## Resumen de compactación`, incorpora lo útil a las otras secciones y no lo copies: el cuerpo nuevo lo reemplaza.
 5. **Guarda**. Justo antes, vuelve a llamar a `session(action="show", project=<proyecto>)`: si `saved_at` cambió desde el paso 3, la sesión principal guardó mientras trabajabas; parte de ese estado nuevo y súmale solo lo del resumen que no tenga. Después, `session(action="save", project=<proyecto>, note=<estado, si no es «nuevo»>, title=<la tarea en pocas palabras>, body=<el estado>, origin="extractor", until=<el «hasta» del resumen>)`. Con `until`, la extracción siguiente empieza donde terminó tu lectura y no pierde lo que la sesión dijo mientras trabajabas.
