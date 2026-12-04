@@ -7,6 +7,7 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 ### Cambiado
 
 - Las instrucciones del servidor piden guardar el estado de la sesión al acercarse el límite de uso de la cuenta y, en Claude Code, cargar con ToolSearch los tools diferidos (#149).
+- `/episteme:setup` registra episteme en un `.mcp.json` en la raíz del proyecto, excluido de git y aprobado en `enabledMcpjsonServers`, en vez del scope local de cada cuenta: un solo archivo sirve a todas las cuentas de Claude Code y a Copilot CLI. Ofrece migrar el registro de scope local, que taparía el `.mcp.json`. `/episteme:agy` y `/episteme:copilot` leen el comando de ese `.mcp.json`, y la puesta al día del proyecto ya no añade `disabledMcpjsonServers` (#139).
 
 ## [0.35.0] - 2026-12-03
 

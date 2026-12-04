@@ -168,8 +168,26 @@ def test_copilot_with_an_untracked_mcp_json_gets_episteme_there(
     servers = _load(project / ".mcp.json")["mcpServers"]
     assert servers["other"] == {"command": "x"}
     assert servers["episteme"] == {"type": "stdio", **SERVER}
-    local = _load(project / ".claude" / "settings.local.json")
-    assert local["disabledMcpjsonServers"] == ["episteme"]
+    assert not (project / ".claude" / "settings.local.json").exists()
+
+
+def test_a_project_registered_only_in_mcp_json_is_synced_from_root(
+    home: Path, project: Path
+) -> None:
+    _write(project / ".mcp.json", {"mcpServers": {"episteme": {"type": "stdio", **SERVER}}})
+    stale = json.loads(json.dumps(TEMPLATE))
+    stale["hooks"].pop("SessionStart")
+    local = _write(
+        project / ".claude" / "settings.local.json",
+        {**stale, "enabledMcpjsonServers": ["episteme"]},
+    )
+
+    _sync(home, "--root", str(project.parent))
+
+    settings = _load(local)
+    assert settings["hooks"]["SessionStart"] == TEMPLATE["hooks"]["SessionStart"]
+    assert settings["enabledMcpjsonServers"] == ["episteme"]
+    assert "disabledMcpjsonServers" not in settings
 
 
 def test_copilot_with_a_tracked_mcp_json_is_only_warned(home: Path, project: Path) -> None:

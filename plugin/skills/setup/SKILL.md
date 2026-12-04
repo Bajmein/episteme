@@ -15,42 +15,36 @@ Antes de empezar, comprueba:
 - El repo es público: se instala por HTTPS y no hace falta iniciar sesión en GitHub ni ser colaborador. `episteme` en PyPI es otro proyecto: instala siempre con `--from git+https://…`.
 - El último tag: `git ls-remote --tags --sort=-v:refname --refs https://github.com/Bajmein/episteme | head -1 | sed 's#.*refs/tags/##'`. En PowerShell: `((git ls-remote --tags --sort=-v:refname --refs https://github.com/Bajmein/episteme) | Select-Object -First 1) -replace '.*refs/tags/',''`.
 
-## 1. Registrar el servidor (scope local)
+## 1. Registrar el servidor (`.mcp.json` local)
 
-Por HTTPS (Linux o macOS):
+El servidor se registra en un `.mcp.json` en la raíz del proyecto, excluido de git y aprobado en `enabledMcpjsonServers`. Un solo archivo sirve a todas las cuentas de Claude Code de la máquina y a Copilot CLI, y el tag o el binario se cambian en un solo sitio.
 
-```bash
-claude mcp add --scope local episteme -- \
-  uvx --from git+https://github.com/Bajmein/episteme@<tag> episteme --project <p>
-```
-
-En Windows (PowerShell), en una sola línea, porque el `\` de bash no parte líneas en PowerShell:
-
-```powershell
-claude mcp add --scope local episteme -- uvx --from git+https://github.com/Bajmein/episteme@<tag> episteme --project <p>
-```
+- **1.1.** El comando. Si hay un binario `episteme` en el PATH (`command -v episteme`; en PowerShell `(Get-Command episteme).Source`), usa su **ruta absoluta**:
+   ```json
+   {"mcpServers": {"episteme": {"type": "stdio", "command": "<ruta absoluta de episteme>", "args": ["--project", "<p>"]}}}
+   ```
+   Si no lo hay, `uvx` con el tag:
+   ```json
+   {"mcpServers": {"episteme": {"type": "stdio", "command": "uvx", "args": ["--from", "git+https://github.com/Bajmein/episteme@<tag>", "episteme", "--project", "<p>"]}}}
+   ```
+   Escribe o fusiona `<proyecto>/.mcp.json`: conserva los demás servidores y cambia solo la entrada `episteme`. Ruta absoluta y no `${HOME}`: agy, que copia la entrada, no expande variables.
+- **1.2.** Añade `.mcp.json` a `.git/info/exclude` (si no está ya): la ruta es de esta máquina y, versionado, a quien clone el repo sin episteme le aparecería el servidor.
+- **1.3.** Fusiona `"enabledMcpjsonServers": ["episteme"]` en `.claude/settings.local.json`, sin quitar lo que ya liste. Si `disabledMcpjsonServers` trae `"episteme"` (lo añadía la puesta al día de versiones anteriores para Copilot), quítalo: bloquearía el `.mcp.json`.
+- **1.4.** Avisa a la persona: una cuenta de Claude Code que no aceptó la confianza de la carpeta ve `episteme` como «⏸ Pending approval» en `/mcp` hasta aceptarla.
+- **1.5.** Registro antiguo en scope local: si `claude mcp get episteme` dice «Local config», el scope local tiene prioridad sobre el `.mcp.json` y lo taparía. Ofrece migrarlo: respalda el `.claude.json` de la cuenta (`<archivo>.bak-episteme-<fecha>`) y corre `claude mcp remove --scope local episteme`. En la cuenta actual hazlo tras ofrecerlo; en otras cuentas (`CLAUDE_CONFIG_DIR=<dir> claude mcp …` o su lanzador), solo con la confirmación de la persona.
 
 Solo si la persona ya usa SSH con GitHub (`ssh -T git@github.com` saluda con su usuario) y lo prefiere, vale `git+ssh://git@github.com/Bajmein/episteme@<tag>` en lugar de la URL HTTPS.
 
-- Sin `--vault` usa el vault global y lo crea si falta. Para otro vault, `--vault '<ruta absoluta>'` (en Windows vale `C:\Users\ana\notas`).
-- Comillas **simples** en `'${HOME}…'` (o en otra variable de entorno tuya, como `'${EPISTEME_REPO}…'`): Claude Code la expande al arrancar y la config no lleva la ruta de la máquina. Con comillas dobles, la shell la expande al registrar y queda la ruta absoluta.
-- Scope local porque el proyecto (`--project`) es de la máquina.
-- **Varias cuentas de Claude Code en la máquina** (`CLAUDE_CONFIG_DIR` definido, o lanzadores como `claude-gmail`): el scope local se guarda en el `.claude.json` de *una* cuenta, la del `claude` con que se registre. En una shell con lanzadores, `claude` a secas puede ser otra cuenta que la de la sesión: comprueba en la salida de `mcp add` qué archivo dice `File modified`.
-  - Si el proyecto solo se abre desde una cuenta, registra con su lanzador (`claude-<cuenta> mcp add --scope local …`).
-  - Si se abre desde varias, usa `--scope project` en vez de `--scope local`: queda en `.mcp.json` en la raíz del proyecto, que leen todas las cuentas (cada una pide aprobar el servidor la primera vez). Si los hooks del paso 2 van en `settings.local.json`, saca también `.mcp.json` de git con `.git/info/exclude`: si no, a quien clone el repo sin episteme le aparecería el servidor.
-  - Los hooks del paso 2 son de proyecto y se cargan en todas las cuentas: si el servidor solo está en una, en las demás fallan.
-- Opcional, para desarrollar el servidor desde un clone sin tocar la entrada fijada:
-  ```bash
-  claude mcp add --scope local episteme-dev -- \
-    uv run --directory '<ruta del clone>' episteme --project <p>
-  ```
+- Sin `--vault` usa el vault global y lo crea si falta. Para otro vault, añade `"--vault", "<ruta absoluta>"` a `args` (en Windows vale `C:\\Users\\ana\\notas`, con las barras escapadas en JSON).
+- Los hooks del paso 2 son de proyecto y se cargan en todas las cuentas: el `.mcp.json` hace que el servidor esté en todas.
+- Opcional, para desarrollar el servidor desde un clone sin tocar la entrada fijada, una entrada `episteme-dev` en el mismo `.mcp.json` (y en `enabledMcpjsonServers`) con `"command": "uv", "args": ["run", "--directory", "<ruta del clone>", "episteme", "--project", "<p>"]`.
 - Comprueba con `claude mcp list` que `episteme` sale conectado. La primera vez tarda: uv descarga el repo y las dependencias.
-- **Los tools de episteme no aparecen en esta sesión hasta reiniciar Claude Code**, y los subagentes que lances tampoco los ven. Los pasos 2 a 4 no los necesitan; la comprobación (paso 5) y la migración (paso 6) sí, así que pide a la persona que reinicie antes de esos pasos.
+- **Los tools de episteme no aparecen en esta sesión hasta reiniciar Claude Code**, y los subagentes que lances tampoco los ven. Los pasos 2 a 4 no los necesitan; la comprobación (sección 5) y la migración desde OMEGA (sección 6) sí, así que pide a la persona que reinicie antes de esos pasos.
 
 ## 2. Hooks y permisos del proyecto
 
 Elige el archivo con la persona:
-- `.claude/settings.local.json` (no se versiona) si el resto del equipo no usa episteme. Es lo normal, porque el servidor está en scope local: con los hooks en el `settings.json` versionado, a quien no tenga el servidor le fallarían.
+- `.claude/settings.local.json` (no se versiona) si el resto del equipo no usa episteme. Es lo normal, porque el servidor está en un `.mcp.json` sin versionar: con los hooks en el `settings.json` versionado, a quien no tenga el servidor le fallarían.
 - `.claude/settings.json` si todos los que trabajan en el repo tienen episteme registrado.
 
 Fusiona en ese archivo el contenido de `${CLAUDE_SKILL_DIR}/settings.json`, el `settings.json` de esta skill, sin pisar lo que ya haya:
@@ -161,7 +155,7 @@ Al empezar la convivencia, crea un recordatorio con `remember(type="reminder", p
 
 # Actualizar episteme
 
-En cada proyecto conectado, vuelve a registrar `episteme` con el tag nuevo: `claude mcp remove --scope local episteme` y el `add` del paso 1 (con el scope y el lanzador con que se registró: `--scope project` si está en `.mcp.json`). La primera ejecución descarga; después tira de la caché de uv. La config de cada proyecto se pone al día sola al abrir Claude Code en él (hook `SessionStart` `startup` del plugin, con `hooks/episteme-sync.py`): añade los hooks y permisos de `settings.json` que falten, sin tocar los matchers y con un respaldo `.bak-episteme-v<versión>`, y refresca las copias de agy y Copilot CLI. Para ponerlos todos al día de una vez, también el plugin de agy y el de Copilot: `uv run --script <plugin>/hooks/episteme-sync.py --root <carpeta> --global` (con `--check` solo dice qué cambiaría). Para actualizar las skills: `claude plugin update episteme@episteme` y reinicia Claude Code (o `/reload-plugins`). Llegan versiones nuevas cuando sube la versión del plugin, que es la del release. El hook `SessionStart` (`startup`) del plugin avisa al abrir sesión cuando hay un tag más nuevo que el plugin instalado; en agy y Copilot CLI avisa la copia de `episteme-hook.py`, que la puesta al día de arriba mantiene igual a la del plugin.
+En cada proyecto conectado, cambia el tag de `args` en el `.mcp.json` de la raíz (con el binario `episteme` en el PATH, el `.mcp.json` no cambia: reinstala el binario con el tag nuevo, `uv tool install --force --from git+https://github.com/Bajmein/episteme@<tag> episteme`). Si el proyecto aún lo tiene en scope local, migra como en el paso 1.5. La primera ejecución descarga; después tira de la caché de uv. La config de cada proyecto se pone al día sola al abrir Claude Code en él (hook `SessionStart` `startup` del plugin, con `hooks/episteme-sync.py`): añade los hooks y permisos de `settings.json` que falten, sin tocar los matchers y con un respaldo `.bak-episteme-v<versión>`, y refresca las copias de agy y Copilot CLI. Para ponerlos todos al día de una vez, también el plugin de agy y el de Copilot: `uv run --script <plugin>/hooks/episteme-sync.py --root <carpeta> --global` (con `--check` solo dice qué cambiaría). Para actualizar las skills: `claude plugin update episteme@episteme` y reinicia Claude Code (o `/reload-plugins`). Llegan versiones nuevas cuando sube la versión del plugin, que es la del release. El hook `SessionStart` (`startup`) del plugin avisa al abrir sesión cuando hay un tag más nuevo que el plugin instalado; en agy y Copilot CLI avisa la copia de `episteme-hook.py`, que la puesta al día de arriba mantiene igual a la del plugin.
 
 # Publicar una versión de episteme (mantenedor)
 

@@ -13,7 +13,7 @@ En Copilot CLI hay hooks de bienvenida (`sessionStart`) y de contexto por mensaj
 
 1. **Precondiciones.**
    - `copilot --version` responde. Si no, dilo y detente: no lo instales sin permiso.
-   - El proyecto ya está conectado con `/episteme:setup`: `claude mcp get episteme` muestra el registro. Si no, pide correr `/episteme:setup` primero y detente. Anota su `command` y sus `args` tal cual, también `--directory` si lo lleva: Copilot lanza el servidor con esos `args`. No los inventes ni cambies el tag.
+   - El proyecto ya está conectado con `/episteme:setup`: el `.mcp.json` de la raíz trae la entrada `episteme` (proyectos conectados antes en scope local: `claude mcp get episteme`). Si no, pide correr `/episteme:setup` primero y detente. Anota su `command` y sus `args` tal cual, también `--directory` si lo lleva: Copilot lanza el servidor con esos `args`. No los inventes ni cambies el tag.
 2. **MCP del proyecto.** Copilot lee `.mcp.json` **o** `.github/mcp.json` de la raíz, nunca los dos: si la raíz tiene `.mcp.json`, ignora `.github/mcp.json` (`copilot help mcp`). Copilot solo carga la config de workspace si la carpeta es de confianza.
    - Escribe siempre `<proyecto>/.github/mcp.json`. Si existe, léelo y fusiona: conserva los demás servidores y reemplaza solo `episteme`.
 
@@ -31,8 +31,8 @@ En Copilot CLI hay hooks de bienvenida (`sessionStart`) y de contexto por mensaj
      ```
 
    - Si la raíz tiene `.mcp.json`:
-     - Ya trae `episteme` (registro de Claude Code con `--scope project`): nada más, Copilot lo lee.
-     - No trae `episteme` y git no lo versiona (`git ls-files --error-unmatch .mcp.json` falla): añade a sus `mcpServers` `"episteme": {"type": "stdio", "command": …, "args": […]}` con el mismo registro, y `"disabledMcpjsonServers": ["episteme"]` en `<proyecto>/.claude/settings.local.json` (fusiona, con un respaldo antes), para que Claude Code no pida aprobarlo y siga con su registro local.
+     - Ya trae `episteme` (el registro de `/episteme:setup`): nada más, Copilot lo usa tal cual. Claude Code y Copilot comparten la entrada.
+     - No trae `episteme` y git no lo versiona (`git ls-files --error-unmatch .mcp.json` falla): añade a sus `mcpServers` `"episteme": {"type": "stdio", "command": …, "args": […]}` con el mismo registro.
      - No trae `episteme` y está versionado: no lo toques (llevaría rutas de la máquina al repo). Di a la persona que Copilot no verá `episteme` mientras siga así.
 3. **Hook.**
    - Copia `${CLAUDE_SKILL_DIR}/../../hooks/episteme-hook.py` y `${CLAUDE_SKILL_DIR}/../../hooks/episteme-messages.py` (la mensajería, que el hook carga desde su misma carpeta) a `<proyecto>/.github/hooks/`. Al abrir Claude Code en el proyecto, el plugin pone al día las copias, `episteme.json`, la regla y la entrada de `.mcp.json` (`hooks/episteme-sync.py`); también sirve volver a correr esta skill.

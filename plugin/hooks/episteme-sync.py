@@ -15,8 +15,7 @@ Each part is synced only when the project already has it:
   hook copies, ``.github/hooks/episteme.json`` (``skills/copilot/episteme.json``) and the rule
   ``.github/instructions/episteme.instructions.md`` (``rules/AGENTS.md``). Copilot ignores
   ``.github/mcp.json`` when the root has a ``.mcp.json``: an untracked ``.mcp.json`` gains
-  ``episteme`` (and ``disabledMcpjsonServers`` in ``.claude/settings.local.json``, so Claude
-  Code keeps its own registration); a tracked one only gets a warning.
+  ``episteme``, an entry Claude Code and Copilot share; a tracked one only gets a warning.
 - Claude Code (``.claude/settings*.json`` with an ``mcp_tool`` hook of ``episteme``), against
   ``skills/setup/settings.json``: a hook is ``(event, tool, mode or action)``; a missing one is
   added with the template's matcher, one with another ``input`` gets the template's input in
@@ -206,7 +205,6 @@ def _root_mcp_json(report: Report, root: Path) -> None:
     entry = {"type": "stdio", "command": server["command"], "args": server.get("args", [])}
     servers = {**config.get("mcpServers", {}), "episteme": entry}
     _put_json(report, mcp, {**config, "mcpServers": servers})
-    _disable_in_claude(report, root / ".claude" / "settings.local.json")
 
 
 def _tracked(root: Path, name: str) -> bool:
@@ -222,16 +220,6 @@ def _tracked(root: Path, name: str) -> bool:
     except (OSError, subprocess.TimeoutExpired):
         return True
     return run.returncode == 0
-
-
-def _disable_in_claude(report: Report, path: Path) -> None:
-    """``disabledMcpjsonServers``: Claude Code keeps its local registration of episteme."""
-    settings = _json_or_empty(path)
-    disabled = settings.get("disabledMcpjsonServers", [])
-    if "episteme" in disabled:
-        return
-    new = {**settings, "disabledMcpjsonServers": [*disabled, "episteme"]}
-    _put_json(report, path, new, backup=True)
 
 
 # Claude Code
