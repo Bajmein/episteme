@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 from episteme.errors import StartupError
+from episteme.perms import FILE_MODE, make_private_dir
 from episteme.vault import CONFIG_FILE
 
 DEFAULT_TOML = """\
@@ -67,11 +68,13 @@ def resolve_vault(arg: str | None) -> Path:
 
 
 def _default_vault_raw() -> str:
-    """The default vault path as a string, creating it when missing."""
+    """The default vault path as a string, creating it (owner-only) when missing."""
     path = default_vault()
     if not path.exists():
-        path.mkdir(parents=True)
-        (path / CONFIG_FILE).write_text(DEFAULT_TOML, encoding="utf-8")
+        make_private_dir(path)
+        fd = os.open(path / CONFIG_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, FILE_MODE)
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
+            fh.write(DEFAULT_TOML)
     return str(path)
 
 

@@ -9,6 +9,18 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 - `docs_check.py` (`/episteme-docs:docs`) solo descarga de direcciones públicas: rechaza las de loopback, red local o enlace local, también tras una redirección, y no reenvía la cabecera `Authorization` (la `CONTEXT7_API_KEY`) a otro origen.
 - El hook `python-serena.py` de `/episteme:scaffold` guarda su estado en `~/.cache/claude-python-serena/` (carpeta 0700), con el hash del id de la sesión como nombre, en vez de en la carpeta temporal compartida.
 
+### Cambiado
+
+- Se rechazan, en todas las plataformas, las rutas, proyectos, slugs de plan y zonas de `episteme.toml` con un nombre que Windows no admite: dispositivos (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`, también con extensión: `con.md`), `:` y punto o espacio final. Una nota existente con uno de esos nombres deja de leerse con `read` y el índice la salta: renómbrala a mano, fuera de episteme (por ejemplo en Obsidian). Detalle en [Configuración](../docs/configuracion.md).
+- `~/.episteme`, la bandeja de docs y las copias de `[backup]` se crean con permisos 0700 y `episteme.toml` nuevo con 0600 (Linux y macOS).
+- Las entradas de `files` de una memoria admiten hasta 512 caracteres, y el patrón que casa con todo se detecta sin expresión regular.
+
+### Corregido
+
+- El índice vuelve a comprobar cada nota con las reglas del vault al cargarla, así que un symlink cambiado después de indexar no la saca del vault.
+- `docs(action="remove")` rechaza una suite dentro de un symlink, no solo el symlink final.
+- `recall` lee y escribe `[recall] groups` bajo el bloqueo de escritura: dos cambios a la vez ya no se pisan, y un `episteme.toml` roto da `invalid_argument`. Los nombres de proyecto de `recall` se validan como los de las memorias.
+
 ## [0.37.0] - 2026-12-04
 
 ### Añadido

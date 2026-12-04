@@ -18,6 +18,7 @@ from episteme.markdown import (
     tokens,
 )
 from episteme.memory.secrets import _strings_in
+from episteme.names import NOT_RESERVED
 from episteme.vault import MEMORY
 
 if TYPE_CHECKING:
@@ -72,6 +73,7 @@ OMIT_WHEN_EMPTY = {
 }
 DUPLICATE = 0.8
 SHARED = "_shared"
+FILES_ENTRY_MAX = 512  # characters of one ``files`` entry
 KEYWORD_CHARS = 60
 KEYWORDS_MAX = 12
 DESCRIPTION_MAX = 160
@@ -121,15 +123,29 @@ def _is_str_list(value: Any) -> bool:
     return isinstance(value, list) and all(isinstance(v, str) for v in value)
 
 
-_PROJECT_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}")
-_MATCH_ALL = re.compile(r"[*?/.]*[*?][*?/.]*|\.+/?")
+# A folder name on every platform: no Windows device name and no final dot (names.py).
+_PROJECT_NAME = re.compile(NOT_RESERVED + r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}(?<!\.)")
+_GLOB_ALL = frozenset("*?/.")
+
+
+def _matches_all(clean: str) -> bool:
+    """True for a pattern of only ``*?/.`` with a wildcard, or only dots and an optional ``/``."""
+    chars = set(clean)
+    if chars <= _GLOB_ALL and not chars.isdisjoint("*?"):
+        return True
+    return set(clean.removesuffix("/")) == {"."}
 
 
 def check_files(files: Any) -> None:
-    """Reject a ``files`` entry that matches every file (``*``, ``**``, ``**/*``, ``*.*``)."""
+    """Reject a ``files`` entry that is too long or matches every file (``*``, ``**/*``)."""
     for entry in _strings_in(files):
+        if len(entry) > FILES_ENTRY_MAX:
+            raise invalid(
+                f"a files entry has more than {FILES_ENTRY_MAX} characters. "
+                "Name the file or use a shorter pattern."
+            )
         clean = entry.strip().replace("\\", "/").removeprefix("./")
-        if _MATCH_ALL.fullmatch(clean):
+        if _matches_all(clean):
             raise invalid(
                 f'files entry "{clean}" matches every file. '
                 'Name the files or use a narrower pattern, e.g. "src/**/*.py".'

@@ -111,6 +111,9 @@ async def test_add_keeps_comments_and_the_rest_of_the_file(vault: Path) -> None:
         ({"action": "add", "projects": ["a", "perfiles"]}, '"perfiles" is private'),
         ({"action": "add", "projects": ["a", "_shared"]}, '"_shared" is always included'),
         ({"action": "add", "projects": ["a", ""]}, "empty"),
+        ({"action": "add", "projects": ["a", "../x"]}, '"../x" is not a project name'),
+        ({"action": "add", "projects": ["a", "CON"]}, '"CON" is not a project name'),
+        ({"action": "add", "projects": ["a", "b c"]}, '"b c" is not a project name'),
         ({"action": "add", "projects": ["a"]}, "at least 2 projects"),
         ({"action": "add", "projects": ["c"], "group": 3}, "group 3 does not exist"),
         ({"action": "remove", "group": -1}, "group -1 does not exist"),
@@ -150,6 +153,15 @@ async def test_added_group_reaches_the_recall_of_the_same_session(vault: Path) -
 
     assert made["path"] not in before["text"]
     assert made["path"] in after["text"] and " · hermano" in after["text"]
+
+
+async def test_two_open_sessions_keep_each_others_groups(vault: Path) -> None:
+    async with mcp_client(vault) as first, mcp_client(vault) as second:
+        await first.ok("recall", action="add", projects=["a", "b"])
+        got = await second.ok("recall", action="add", projects=["c", "d"])
+
+    assert got["groups"] == [["a", "b"], ["c", "d"]]
+    assert _recall_table(vault) == {"groups": [["a", "b"], ["c", "d"]]}
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
