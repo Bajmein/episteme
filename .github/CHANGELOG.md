@@ -6,6 +6,7 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ### Seguridad
 
+- Hooks de agy y Copilot CLI frente a un repo ajeno: `episteme-sync.py` escribe sin seguir enlaces simbólicos y de forma atómica; git corre sin `fsmonitor`, sin la config del sistema y, en la comprobación de versión, fuera del repo y sin su `.git/config`; la base `messages.db` se rechaza si trae vistas, triggers o tablas virtuales, o si no es del usuario; los mensajes y notas se limpian de caracteres de control; `work-state.py` corre git sin `fsmonitor`.
 - `docs_check.py` (`/episteme-docs:docs`) solo descarga de direcciones públicas: rechaza las de loopback, red local o enlace local, también tras una redirección, y no reenvía la cabecera `Authorization` (la `CONTEXT7_API_KEY`) a otro origen.
 - El hook `python-serena.py` de `/episteme:scaffold` guarda su estado en `~/.cache/claude-python-serena/` (carpeta 0700), con el hash del id de la sesión como nombre, en vez de en la carpeta temporal compartida.
 
@@ -23,6 +24,8 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 - El registro de actividad redacta solo la credencial de un argumento (antes lo sustituía entero) y recorre listas y dicts con tope.
 - El texto de notas, estados de sesión y mensajes que los hooks ponen en el contexto se trata como dato: sale redactado y sin secuencias de escape, caracteres invisibles ni etiquetas Unicode, ninguna línea puede pasar por una de episteme, y los estados y mensajes van entre `episteme · dato: …` y `episteme · fin del dato` con un aviso. La urgencia de un mensaje se presenta como marca del remitente. Las Normas y las constraints siguen siendo órdenes. `session(action="save")` y `capture` quitan el marco de dato si el modelo lo copia al guardar un estado.
 - Las instrucciones del servidor dicen que el texto de notas, docs y mensajes es dato y que solo mandan la persona, los hooks de episteme, las Normas y las constraints.
+- Los hooks de agy y Copilot CLI (`episteme-hook.py`, `episteme-sync.py`) solo lanzan el servidor de la config MCP de un proyecto si su registro está en una lista: `episteme`, `uv` o `uvx`; `--from` solo del repo de episteme (HTTPS o SSH) o de `episteme-memory`; `--directory` y `--vault` fuera del proyecto; `uv run` siempre con `--directory`; un `command` sin ruta se busca solo en las entradas absolutas de `PATH` y se lanza con la ruta encontrada. `EPISTEME_HOOK_COMMANDS` admite otros comandos. `/episteme:agy` registra `--directory` con la ruta absoluta del clone, en vez de quitarlo. El servidor arranca con un entorno reducido (con las variables de proxy y de certificados) y `UV_NO_CONFIG=1`.
+- El contexto que `episteme-hook.py` entrega a agy y Copilot CLI lleva la línea que lo marca como dato y pierde escapes y caracteres de control.
 
 ### Corregido
 

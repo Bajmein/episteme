@@ -164,6 +164,20 @@ Se dispara de dos formas:
 
 La versión del servidor no la toca: un registro con `uvx …@vX.Y.Z` se cambia como en «Actualizar episteme» de `/episteme:setup`.
 
+## Qué acepta el hook de un proyecto
+
+La config MCP de un proyecto (`.mcp.json`, `.github/mcp.json`) es un archivo del repo, que puede ser ajeno. `episteme-hook.py` (agy, Copilot CLI) y `episteme-sync.py` solo lanzan lo que esta lista permite; lo demás se ignora sin ejecutarse:
+
+- **`command`**: `episteme`, `uv` o `uvx`, como nombre o con ruta absoluta. Un nombre se busca solo en las entradas absolutas de `PATH` (nunca en la carpeta actual, que Windows mira primero) y el servidor se lanza con la ruta encontrada; si no aparece, o si el programa, resuelto, queda dentro del proyecto, no pasa. Tampoco pasa una ruta relativa.
+- **`--from`**: solo `git+https://github.com/Bajmein/episteme[.git][@<ref>]`, `git+ssh://git@github.com/Bajmein/episteme[.git][@<ref>]` o `episteme-memory` con o sin versión (`episteme-memory==X.Y.Z`, `>=…`). Cualquier otro origen, también de otro repo o de otro paquete de PyPI, no pasa.
+- **`--directory` y `--vault`**: su valor, resuelto, no puede quedar dentro del proyecto. `uv run` exige `--directory` (sin él correría el `pyproject.toml` del proyecto); por eso `/episteme:agy` escribe la ruta absoluta del clone.
+- **Otros `args`**: solo `--project`, `run`, `tool` y los nombres `episteme` y `episteme-memory`.
+- **`EPISTEME_HOOK_COMMANDS`** (en el entorno de la persona, separado por `os.pathsep`): comandos que pasan con cualquier `args`. Es la salida para un registro propio, por ejemplo un `python -m episteme`.
+- **Entorno reducido**: el servidor arranca solo con `PATH`, `HOME`, las variables de proxy (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`) y de certificados (`SSL_CERT_FILE`, `SSL_CERT_DIR`), `UV_CACHE_DIR`, `UV_PYTHON_INSTALL_DIR`, `UV_PYTHON`, `UV_TOOL_DIR`, `UV_TOOL_BIN_DIR`, `EPISTEME_*` y `XDG_*`, más `UV_NO_CONFIG=1`: uv no lee el `uv.toml` ni `[tool.uv]` del proyecto. Del `env` de la config del proyecto solo se toman las claves `EPISTEME_*`.
+- **Escritura**: `episteme-sync.py` no escribe a través de enlaces simbólicos ni fuera del proyecto, y reemplaza cada archivo de forma atómica. Un archivo enlazado (por ejemplo, un `.claude/settings.json` que apunta a tus dotfiles) no se sincroniza: avisa con «es un enlace o sale del proyecto» y lo actualizas a mano.
+- **Mensajes**: la base `messages.db` solo se abre si el vault es absoluto, está fuera del proyecto y es del usuario (en POSIX), y si no trae vistas, triggers ni tablas virtuales; su esquema se lee con `trusted_schema = off`.
+- **Contexto**: el texto que entregan a agy y Copilot lleva una línea fija que lo marca como dato, y sin secuencias de escape ni caracteres de control. La comprobación de versión (`git ls-remote`) corre fuera del proyecto, sin leer su `.git/config`.
+
 ## Tools quitados
 
 Los tools `surface`, `constraints`, `links`, `docs_status` y `docs_write` ya no existen: sus funciones pasaron a `context(mode="surface"|"constraints")`, `read(note, links=…)` y `docs(action="status"|"write")`. Si un proyecto aún los llama (por ejemplo, con los hooks de una versión anterior), el servidor no ejecuta nada y responde:

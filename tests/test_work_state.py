@@ -130,6 +130,20 @@ def test_work_state_is_silent_outside_git(tmp_path: Path) -> None:
     assert json.loads(done.stdout) == {}
 
 
+def test_work_state_does_not_run_the_repos_fsmonitor(repo: Path, tmp_path: Path) -> None:
+    marker = tmp_path / "fsmonitor-ran"
+    script = tmp_path / "fsmonitor.sh"
+    script.write_text(f"#!/bin/sh\necho ran > '{marker}'\n", encoding="utf-8", newline="")
+    script.chmod(0o755)
+    _git(repo, "config", "core.fsmonitor", str(script))
+
+    done = _run_hook({"source": "startup", "cwd": str(repo)}, tmp_path)
+
+    assert done.returncode == 0
+    assert "- Rama: feat/x" in json.loads(done.stdout)["hookSpecificOutput"]["additionalContext"]
+    assert not marker.exists()
+
+
 @pytest.mark.parametrize("stdin", ["", "not json", "[]"])
 def test_work_state_with_bad_input_prints_an_empty_object(stdin: str, tmp_path: Path) -> None:
     done = subprocess.run(

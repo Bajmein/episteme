@@ -26,6 +26,7 @@ BASE_BRANCH = "main"
 HEADER = "episteme · estado del trabajo"
 GH_TIMEOUT = 6
 GIT_TIMEOUT = 3
+GIT_SAFE = ("git", "-c", "core.fsmonitor=false")  # never a repo's fsmonitor command
 BUDGET = 10  # seconds for all of git and gh, well under the hook's timeout of 15
 DEADLINE = time.monotonic() + BUDGET  # taken when the hook starts
 DESC_MAX = 110
@@ -43,15 +44,18 @@ GH_QUERIES = {
 
 
 def run(args: list[str], root: Path) -> str | None:
-    """Return the command's stdout, or None if it fails, times out or the budget is spent."""
+    """Return git's stdout for ``args``, or None if it fails, times out or the budget is spent.
+
+    Without the repo's fsmonitor command or the system config: the repo may be a clone.
+    """
     timeout = min(GIT_TIMEOUT, DEADLINE - time.monotonic())
     if timeout <= 0:
         return None
     try:
         # fixed argv, no shell.
         done = subprocess.run(  # nosec B603
-            args, cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=timeout,
-            check=False,
+            [*GIT_SAFE, *args], cwd=root, capture_output=True, text=True, encoding="utf-8",
+            env={**os.environ, "GIT_CONFIG_NOSYSTEM": "1"}, timeout=timeout, check=False,
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -99,7 +103,7 @@ def ahead_behind(line: str) -> str:
 
 
 def branch_line(root: Path) -> str | None:
-    out = run(["git", "status", "--porcelain=v2", "--branch"], root)
+    out = run(["status", "--porcelain=v2", "--branch"], root)
     if out is None:
         return None
     branch, sync, changes = "?", "", 0
@@ -114,7 +118,7 @@ def branch_line(root: Path) -> str | None:
 
 
 def branches_line(root: Path) -> str | None:
-    out = run(["git", "branch", "--no-merged", BASE_BRANCH, "--format=%(refname:short)"], root)
+    out = run(["branch", "--no-merged", BASE_BRANCH, "--format=%(refname:short)"], root)
     if out is None:
         return None
     names = out.split()
@@ -122,7 +126,7 @@ def branches_line(root: Path) -> str | None:
 
 
 def worktrees_line(root: Path) -> str | None:
-    out = run(["git", "worktree", "list", "--porcelain"], root)
+    out = run(["worktree", "list", "--porcelain"], root)
     if out is None:
         return None
     prefix = "worktree "
@@ -132,7 +136,7 @@ def worktrees_line(root: Path) -> str | None:
 
 
 def tag_line(root: Path) -> str | None:
-    out = run(["git", "describe", "--tags", "--abbrev=0"], root)
+    out = run(["describe", "--tags", "--abbrev=0"], root)
     return f"- Último tag: {out}" if out else None
 
 
@@ -175,7 +179,7 @@ def repo_root(cwd: str) -> Path | None:
     """The top folder of the git repo that holds ``cwd``, or None outside git."""
     if not cwd or not Path(cwd).is_dir():
         return None
-    top = run(["git", "rev-parse", "--show-toplevel"], Path(cwd))
+    top = run(["rev-parse", "--show-toplevel"], Path(cwd))
     return Path(top) if top else None
 
 
