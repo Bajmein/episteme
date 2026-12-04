@@ -29,7 +29,7 @@ El servidor se registra en un `.mcp.json` en la raíz del proyecto, excluido de 
    ```
    Escribe o fusiona `<proyecto>/.mcp.json`: conserva los demás servidores y cambia solo la entrada `episteme`. Ruta absoluta y no `${HOME}`: agy, que copia la entrada, no expande variables.
 2. Añade `.mcp.json` a `.git/info/exclude` (si no está ya): la ruta es de esta máquina y, versionado, a quien clone el repo sin episteme le aparecería el servidor.
-3. Fusiona `"enabledMcpjsonServers": ["episteme"]` en `.claude/settings.local.json`, sin quitar lo que ya liste.
+3. Fusiona `"enabledMcpjsonServers": ["episteme"]` en `.claude/settings.local.json`, sin quitar lo que ya liste. Si `disabledMcpjsonServers` trae `"episteme"` (lo añadía la puesta al día de versiones anteriores para Copilot), quítalo: bloquearía el `.mcp.json`.
 4. Avisa a la persona: una cuenta de Claude Code que no aceptó la confianza de la carpeta ve `episteme` como «⏸ Pending approval» en `/mcp` hasta aceptarla.
 5. Registro antiguo en scope local: si `claude mcp get episteme` dice «Local config», el scope local tiene prioridad sobre el `.mcp.json` y lo taparía. Ofrece migrarlo: respalda el `.claude.json` de la cuenta (`<archivo>.bak-episteme-<fecha>`) y corre `claude mcp remove --scope local episteme`. En la cuenta actual hazlo tras ofrecerlo; en otras cuentas (`CLAUDE_CONFIG_DIR=<dir> claude mcp …` o su lanzador), solo con la confirmación de la persona.
 
