@@ -31,6 +31,12 @@ ARG_MAX = 120
 DEFAULT_MAX_CHARS = 80000
 SINCE_ALL = "inicio"
 NOTHING = "sin novedades"
+REJECTED = "The user doesn't want to proceed with this tool use."
+INTERRUPTED = "[Request interrupted by user for tool use]"
+PLAN_CLOSED = (
+    "- ExitPlanMode: plan aprobado con contexto limpio, o sesión cerrada tras rechazarlo; "
+    "no es un rechazo con respuesta"
+)
 
 _NOISE_OPEN = re.compile(r"<(system-reminder|local-command-[a-z-]+|task-notification)>")
 _ANALYSIS = re.compile(r"\A\s*<analysis>.*?</analysis>\s*", re.DOTALL)
@@ -157,6 +163,18 @@ def _is_after(stamp: str, since: dt.datetime | None) -> bool:
     return when is not None and when > since
 
 
+def _close_plan(out: list[str]) -> list[str]:
+    """``out`` with a trailing rejected ExitPlanMode plus interruption folded into one line."""
+    if len(out) < 3:
+        return out
+    call, error, interruption = out[-3:]
+    closed = [call, interruption] == ["- ExitPlanMode()", f"**Persona:** {INTERRUPTED}"]
+    plain = error.startswith(f"- error: {REJECTED}") and "the user said" not in error
+    if closed and plain:
+        return [*out[:-3], PLAN_CLOSED]
+    return out
+
+
 def digest(path: Path, since: dt.datetime | None) -> tuple[list[str], str, str]:
     """The entries after ``since``, and the first and last timestamps they cover."""
     out: list[str] = []
@@ -170,7 +188,7 @@ def digest(path: Path, since: dt.datetime | None) -> tuple[list[str], str, str]:
             first = first or stamp
             last = stamp or last
             out.extend(found)
-    return out, first, last
+    return _close_plan(out), first, last
 
 
 def cap(items: list[str], max_chars: int) -> list[str]:

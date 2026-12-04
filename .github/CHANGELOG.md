@@ -4,6 +4,10 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+### Corregido
+
+- `transcript_digest.py`: un plan aprobado con «Yes, clear context» (un `ExitPlanMode` rechazado más la interrupción al final del transcript) sale como una sola línea neutra y no como un rechazo; el extractor no lo guarda en «Lo que no funcionó».
+
 ## [0.38.0] - 2026-12-04
 
 ### Seguridad
