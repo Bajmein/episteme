@@ -4,6 +4,14 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+### Añadido
+
+- Skill `/episteme:convenciones`: formato de los commits (Conventional Commits), del cuerpo de un PR y de los issues de error y propuesta, para cualquier proyecto, en Claude Code y agy. Reemplaza a las plantillas de `.github/` (#173).
+
+### Cambiado
+
+- `/episteme:scaffold` ya no crea la plantilla de PR (`pull_request_template.md`) ni `.gitmessage`, ni pregunta por `git config commit.template`: el `CONTRIBUTING.md` que crea remite a `/episteme:convenciones` (#173).
+
 ## [0.36.0] - 2026-12-04
 
 ### Añadido

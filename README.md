@@ -135,6 +135,7 @@ Para algunas tareas hay atajos:
 | `/episteme:scaffold` | Crear o revisar `README.md`, `CLAUDE.md`, `CHANGELOG.md`, `.github/`, las reglas y `.gitignore` |
 | `/episteme:agy [tarea]` | Activar agy y pasarle tareas |
 | `/episteme:copilot` | Activar Copilot CLI en el proyecto |
+| `/episteme:convenciones` | Escribir commits, PR e issues con un formato común |
 | `/episteme-docs:docs [suite]` | Poner al día la documentación de terceros, o quitar una suite entera (va a una papelera, no se borra; plugin aparte: `claude plugin install episteme-docs@episteme`) |
 
 Las skills también cargan en agy. `/episteme:agy` y `/episteme:copilot` dejan en el proyecto hooks de bienvenida y contexto por mensaje, sin el resto de automatismos ([agy](docs/instalacion.md#agy-opcional), [Copilot CLI](docs/instalacion.md#copilot-cli-opcional)).

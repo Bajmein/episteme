@@ -8,7 +8,6 @@ Hace falta [uv](https://docs.astral.sh/uv/). El paquete pide Python 3.14 o super
 
 ```sh
 uv sync
-git config commit.template .github/.gitmessage
 ```
 
 ## Antes de abrir un PR
@@ -29,7 +28,7 @@ CodeScene revisa además cada PR. El check de CodeScene del PR (quality gate «T
 
 ## Commits y ramas
 
-- Commits en inglés, con [Conventional Commits](https://www.conventionalcommits.org/): `feat(search): …`, `fix(memory): …`, `docs: …`. La plantilla `.github/.gitmessage` lista los tipos y los alcances en uso.
+- Commits en inglés, con [Conventional Commits](https://www.conventionalcommits.org/): `feat(search): …`, `fix(memory): …`, `docs: …`. Los tipos y el formato, en `/episteme:convenciones`.
 - Ramas con la forma `tipo/descripcion`, por ejemplo `fix/search-empty-query`.
 - Un PR por cambio, sin mezclar temas.
 

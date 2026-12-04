@@ -29,8 +29,6 @@ FILES = [
     "templates/gitignore",
     "templates/github/CONTRIBUTING.md",
     "templates/github/ESTILO.md",
-    "templates/github/pull_request_template.md",
-    "templates/github/gitmessage",
     "templates/rules/regla.md",
     "templates/rules/docs.md",
     "templates/rules/python/style.md",

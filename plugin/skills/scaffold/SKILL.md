@@ -1,13 +1,13 @@
 ---
 name: scaffold
-description: Crear o auditar README.md, CLAUDE.md, CHANGELOG.md, las convenciones de .github (CONTRIBUTING, ESTILO, plantilla de PR y de commit), las reglas de .claude/rules y el .gitignore de un proyecto a partir de plantillas, y ofrecer módulos locales de desarrollo (reglas de Python, Serena con ty, session-brief, doc-review). Úsala cuando la persona lo pida (/episteme:scaffold) o cuando el hook doc-review avise de que README.md o CLAUDE.md están sin revisar.
+description: Crear o auditar README.md, CLAUDE.md, CHANGELOG.md, las convenciones de .github (CONTRIBUTING y ESTILO), las reglas de .claude/rules y el .gitignore de un proyecto a partir de plantillas, y ofrecer módulos locales de desarrollo (reglas de Python, Serena con ty, session-brief, doc-review). Úsala cuando la persona lo pida (/episteme:scaffold) o cuando el hook doc-review avise de que README.md o CLAUDE.md están sin revisar.
 argument-hint: "[auditar] [readme|claude|changelog|github|reglas|gitignore|modulos] …"
 disable-model-invocation: false
 ---
 
 # /episteme:scaffold: crear y auditar la base del proyecto
 
-Deja definido lo que queda suelto al conectar un proyecto a episteme: `README.md`, `CLAUDE.md`, `CHANGELOG.md`, `.github/` (`CONTRIBUTING.md`, `ESTILO.md`, `pull_request_template.md`, `.gitmessage`), `.claude/rules/docs.md` y `.gitignore`. Crea lo que falta desde `${CLAUDE_SKILL_DIR}/templates/` y audita lo que existe con `${CLAUDE_SKILL_DIR}/referencia/auditoria.md`. **Nunca hace commits** (los decide la persona) y nunca escribe en el vault.
+Deja definido lo que queda suelto al conectar un proyecto a episteme: `README.md`, `CLAUDE.md`, `CHANGELOG.md`, `.github/` (`CONTRIBUTING.md`, `ESTILO.md`), `.claude/rules/docs.md` y `.gitignore`. Crea lo que falta desde `${CLAUDE_SKILL_DIR}/templates/` y audita lo que existe con `${CLAUDE_SKILL_DIR}/referencia/auditoria.md`. **Nunca hace commits** (los decide la persona) y nunca escribe en el vault.
 
 Trabaja desde la raíz de git del proyecto (`git rev-parse --show-toplevel`).
 
@@ -38,8 +38,8 @@ Si salen como diferidas, carga `mcp__episteme__search` y `mcp__episteme__remembe
 
 ```sh
 cd "$(git rev-parse --show-toplevel)" && \
-ls -a README.md CLAUDE.md CLAUDE.local.md CHANGELOG.md LICENSE .gitignore .github/CONTRIBUTING.md .github/ESTILO.md .github/pull_request_template.md .github/.gitmessage .claude/rules .github/workflows 2>/dev/null; \
-git log -20 --format=%s; git tag --sort=-v:refname | head -5; git config commit.template; \
+ls -a README.md CLAUDE.md CLAUDE.local.md CHANGELOG.md LICENSE .gitignore .github/CONTRIBUTING.md .github/ESTILO.md .claude/rules .github/workflows 2>/dev/null; \
+git log -20 --format=%s; git tag --sort=-v:refname | head -5; \
 ls pyproject.toml uv.lock package.json pnpm-lock.yaml bun.lock package-lock.json composer.json mise.toml wp-content 2>/dev/null
 ```
 
@@ -64,7 +64,7 @@ Con `AskUserQuestion`, y solo lo que no se infiere:
 | `readme` | `templates/README.md` | `README.md` |
 | `claude` | `templates/CLAUDE.md` | `CLAUDE.md` |
 | `changelog` | `templates/CHANGELOG.md` | `CHANGELOG.md` |
-| `github` | `templates/github/{CONTRIBUTING.md,ESTILO.md,pull_request_template.md,gitmessage}` | `.github/` (`gitmessage` → `.github/.gitmessage`) |
+| `github` | `templates/github/{CONTRIBUTING.md,ESTILO.md}` | `.github/` |
 | `reglas` | `templates/rules/docs.md` (siempre que se crea la base) y `templates/rules/regla.md` para una regla nueva | `.claude/rules/` |
 | `gitignore` | `templates/gitignore`: la base y los bloques `# stack: <id>` de los stacks detectados | `.gitignore` (solo añade) |
 
@@ -86,11 +86,7 @@ Locales por defecto: sus rutas van a `.git/info/exclude` y se indexan en `CLAUDE
 - Añade las rutas a `.git/info/exclude` y una fila por pieza a «Índice de la config local» de `CLAUDE.local.md`.
 - Si el proyecto pasa los hooks por `ruff`, `ty` o `vulture` (Python), comprueba que su config los incluye.
 
-### 5. Plantilla de commit
-
-`git config commit.template .github/.gitmessage`: pregunta antes, porque es config local del clone.
-
-### 6. Comprobaciones
+### 5. Comprobaciones
 
 - `grep -rn '{{' <archivos escritos>` sale vacío.
 - Los enlaces relativos de `README.md` y `CLAUDE.md` existen.

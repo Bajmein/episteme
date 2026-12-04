@@ -74,6 +74,7 @@ Los mismos comandos sirven en PowerShell. Después, reinicia Claude Code.
 | [`/episteme-docs:docs [suite]`](../plugin-docs/skills/docs/SKILL.md) | La persona, o Claude cuando se le pide poner al día la documentación | Revisa las suites de documentación de `docs/` del vault contra su fuente y escribe lo que cambió con `docs(action="write")` (ver [Suites de documentación](documentacion.md)) |
 | [`/episteme:agy [tarea]`](../plugin/skills/agy/SKILL.md) | La persona, o Claude cuando se le pide «pásale esto a agy» | Activa agy con episteme en el proyecto o le delega una tarea en modo headless (ver «agy (opcional)») |
 | [`/episteme:copilot`](../plugin/skills/copilot/SKILL.md) | La persona | Activa Copilot CLI con episteme en el proyecto: MCP, hooks y regla (ver «Copilot CLI (opcional)») |
+| [`/episteme:convenciones`](../plugin/skills/convenciones/SKILL.md) | Claude, al hacer un commit o abrir un PR o un issue; o la persona | Formato de commits (Conventional Commits), del cuerpo de un PR y de los issues de error y propuesta. El `CONTRIBUTING.md` o el `CLAUDE.md` del proyecto mandan sobre ella |
 
 El plugin sigue a la versión del release y el servidor al tag fijado en cada proyecto: si actualizas uno, actualiza el otro (ver «Actualizar episteme» en `/episteme:setup`). Al pasar de una versión anterior a 0.20.0, vuelve a correr `/episteme:setup` en cada proyecto: los hooks llaman ahora a `context` con `mode`, y la skill quita del `allow` los tools que ya no existen (`surface`, `constraints`, `links` y `docs_status`). Al pasar de una versión anterior a 0.24.0, vuelve a correrlo para añadir el hook `Stop`: el recall del mensaje siguiente usa lo que nombró el agente en su respuesta.
 
@@ -94,7 +95,7 @@ Además de registrar el servidor, la skill fusiona en el proyecto la clave `auto
 Deja definida la base de un proyecto. La invoca la persona (`/episteme:scaffold`) o Claude, cuando el hook `doc-review` le pide revisar un documento. Nunca hace commits y nunca escribe en el vault.
 
 - **Modo.** Sin argumentos crea lo que falta desde las plantillas y audita lo que existe: lista los hallazgos con su evidencia (`ruta:línea`), propone el diff y aplica solo lo aprobado. Un archivo existente se completa; nunca se reemplaza entero. Con `auditar` es de solo lectura.
-- **Partes.** `readme`, `claude`, `changelog`, `github` (`CONTRIBUTING.md`, `ESTILO.md`, la plantilla de PR y `.gitmessage`), `reglas` (`.claude/rules/docs.md`), `gitignore` y `modulos`. Se puede acotar a una o varias: `/episteme:scaffold auditar readme`.
+- **Partes.** `readme`, `claude`, `changelog`, `github` (`CONTRIBUTING.md` y `ESTILO.md`), `reglas` (`.claude/rules/docs.md`), `gitignore` y `modulos`. Se puede acotar a una o varias: `/episteme:scaffold auditar readme`.
 - **Convenciones por defecto.** Docs en español; código y commits en inglés, con Conventional Commits; Keep a Changelog; PR con squash. Si el repo sigue otra convención, la auditoría lo informa y pregunta.
 - **Stack.** Detecta Python con uv, Node, PHP, WordPress y las tareas de mise, y rellena los comandos (instalar, lint, tests) y los bloques de `.gitignore`. Lo que no detecta lo pregunta: nunca inventa un comando.
 - **Módulos.** Se ofrecen solo si se cumplen sus precondiciones:
@@ -107,7 +108,7 @@ Deja definida la base de un proyecto. La invoca la persona (`/episteme:scaffold`
   | `doc-review` | Hook de `SessionStart` que avisa cuando `README.md` o `CLAUDE.md` llevan tiempo y actividad sin revisar | `README.md` o `CLAUDE.md` |
   | `claude-local` | `CLAUDE.local.md` con el índice de la config local | Se crea con cualquier otro módulo |
 
-- **Qué queda local.** La base se versiona. Los módulos son locales por defecto: sus rutas van a `.git/info/exclude`, sus hooks a `.claude/settings.local.json` y se indexan en `CLAUDE.local.md`. La skill pregunta si versionarlos. También pregunta antes de `git config commit.template .github/.gitmessage`.
+- **Qué queda local.** La base se versiona. Los módulos son locales por defecto: sus rutas van a `.git/info/exclude`, sus hooks a `.claude/settings.local.json` y se indexan en `CLAUDE.local.md`. La skill pregunta si versionarlos.
 - **Registro.** Al terminar guarda en episteme una memoria `decision` del proyecto («Convenciones del proyecto: scaffold de episteme»).
 
 #### Revisión periódica (`doc-review`)
