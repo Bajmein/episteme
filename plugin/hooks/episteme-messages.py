@@ -20,10 +20,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import sys
 import time
 import tomllib
+import unicodedata
 import uuid
 from collections.abc import Callable
 from contextlib import closing
@@ -38,6 +40,25 @@ WAIT_LIMIT = 3 * 3600 + 55 * 60  # the waiter's hook has 4 h (14400 s) in hooks.
 MAX_AGY_WAIT = 840  # as [messages] agy_wait_seconds; agy's Stop hook has 900 s
 AGY_POLL = 1  # seconds between the agy Stop's checks for a new message
 MAX_REMINDERS = 2  # as messages.store.MAX_REMINDERS: Stop reminders per urgent delivery
+TABLES = ("deliveries", "messages", "waiters")  # read or written here: tables, never views
+TABLES_QUERY = "select count(*) from sqlite_master where type = 'table' and name in (?, ?, ?)"
+# Anything a base can run on its own: the server's schema has only tables and an index.
+SCHEMA_QUERY = (
+    "select count(*) from sqlite_master "
+    "where type in ('view', 'trigger') or upper(sql) like 'CREATE VIRTUAL TABLE%'"
+)
+LINE_MAX = 120  # as episteme.hookmode.LINE_MAX
+# clean_line's patterns, copied from episteme.hookmode (a parity test keeps them equal)
+_CONTROL = re.compile(
+    r"[\x00-\x1f\x7f-\x9f\xad\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\u061c"
+    r"\ufe00-\ufe0f\ufff9-\ufffb\U000e0000-\U000e007f\U000e0100-\U000e01ef]"
+)
+_BREAKS = re.compile(r"[\t\r\n]+")
+_ESCAPES = re.compile(
+    r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]"
+    r"|(?:\x1b[\]PX^_]|[\x90\x98\x9d-\x9f])[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c)?"
+    r"|\x1b[ -/]*[0-~]"
+)
 
 
 class MessagesDb(NamedTuple):
@@ -57,15 +78,31 @@ def _read_json(path: Path) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def _registered_args(mcp_config: str | None, root: Path | None) -> list[str]:
-    """The arguments of the project's registered ``episteme`` server, or ``[]``."""
+def _registered_vault(mcp_config: str | None, root: Path | None) -> Path:
+    """The vault of the project's registered ``episteme`` server, like ``resolve_vault``.
+
+    A ``--vault`` counts only when it is absolute and outside the project: a cloned repo must
+    not point the hook at a base of its own. Otherwise the next registration is tried.
+    """
+    default = Path(os.environ.get("EPISTEME_VAULT") or Path.home() / ".episteme")
     if root is None:
-        return []
+        return default
     for source in _registrations(mcp_config, root):
-        server = (source.get("mcpServers") or {}).get("episteme")
-        if server:
-            return [str(arg) for arg in server.get("args", [])]
-    return []
+        if found := _vault_of(source, root, default):
+            return found
+    return default
+
+
+def _vault_of(source: dict[str, Any], root: Path, default: Path) -> Path | None:
+    """The vault this config settles: ``default`` for a server with no ``--vault``, its vault
+    when allowed; None to try the next registration."""
+    server = (source.get("mcpServers") or {}).get("episteme")
+    if not server:
+        return None
+    vault = _vault_from([str(arg) for arg in server.get("args", [])])
+    if vault is None:
+        return default
+    return vault if _outside(vault, root) else None
 
 
 def _registrations(mcp_config: str | None, root: Path) -> tuple[dict[str, Any], ...]:
@@ -77,14 +114,25 @@ def _registrations(mcp_config: str | None, root: Path) -> tuple[dict[str, Any], 
     return _read_json(root / ".mcp.json"), project
 
 
-def _vault_from(args: list[str]) -> Path:
-    """The vault like ``episteme.__main__.resolve_vault``: ``--vault``, the env, ``~/.episteme``."""
+def _vault_from(args: list[str]) -> Path | None:
+    """The ``--vault`` of the server's arguments, or None without one."""
     for index, arg in enumerate(args):
         if arg == "--vault" and index + 1 < len(args):
             return Path(args[index + 1])
         if arg.startswith("--vault="):
             return Path(arg.partition("=")[2])
-    return Path(os.environ.get("EPISTEME_VAULT") or Path.home() / ".episteme")
+    return None
+
+
+def _outside(vault: Path, root: Path) -> bool:
+    """Whether ``vault`` is an absolute path that, resolved, is not ``root`` or below it."""
+    if not vault.is_absolute():
+        return False
+    real_root, real_vault = os.path.realpath(root), os.path.realpath(vault)
+    try:
+        return os.path.commonpath([real_root, real_vault]) != real_root
+    except ValueError:  # another drive on Windows
+        return True
 
 
 def messages_db(root: Path | None, mcp_config: str | None) -> MessagesDb | None:
@@ -92,18 +140,35 @@ def messages_db(root: Path | None, mcp_config: str | None) -> MessagesDb | None:
 
     ``mcp_config`` is the client's MCP config in the project (agy, Copilot), None for Claude.
     """
-    vault = _vault_from(_registered_args(mcp_config, root))
+    vault = _registered_vault(mcp_config, root)
     try:
         config = tomllib.loads((vault / "episteme.toml").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     section = config.get("messages") or {}
     path = vault / ".index" / "messages.db"
-    if section.get("enabled") is not True or not path.is_file():
+    if not _usable(section, path, vault):
         return None
     wait = min(_whole(section.get("agy_wait_seconds")), MAX_AGY_WAIT)
     expire = _whole(section.get("expire_hours")) or DEFAULT_EXPIRE_HOURS
-    return MessagesDb(path, expire, wait)
+    db = MessagesDb(path, expire, wait)
+    tables = _count(db, TABLES_QUERY, *TABLES) == len(TABLES)
+    return db if tables and _count(db, SCHEMA_QUERY) == 0 else None
+
+
+def _usable(section: dict[str, Any], path: Path, vault: Path) -> bool:
+    """``[messages]`` is on, the base exists and the vault is the person's."""
+    return section.get("enabled") is True and path.is_file() and _own(vault)
+
+
+def _own(vault: Path) -> bool:
+    """Whether the person owns ``vault`` (POSIX; elsewhere always): not someone else's folder."""
+    if not hasattr(os, "getuid"):
+        return True
+    try:
+        return os.stat(vault).st_uid == os.getuid()
+    except OSError:
+        return False
 
 
 def _whole(value: object) -> int:
@@ -147,6 +212,7 @@ def _count(db: MessagesDb, query: str, *params: object) -> int:
     """A read-only count on ``messages.db``; 0 when the base cannot be read."""
     try:
         with closing(sqlite3.connect(f"{db.path.as_uri()}?mode=ro", uri=True, timeout=5)) as conn:
+            conn.execute("pragma trusted_schema = off")
             return conn.execute(query, params).fetchone()[0]
     except sqlite3.Error:
         return 0
@@ -178,12 +244,22 @@ def _release(conn: sqlite3.Connection, key: str, token: str) -> None:
     conn.execute("delete from waiters where session_key = ? and token = ?", (key, token))
 
 
+def _strip_invisible(text: str) -> str:
+    return "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
+
+
+def clean_line(text: object, limit: int = LINE_MAX) -> str:
+    """``episteme.hookmode.clean_line``: one printable line, without escapes, cut at ``limit``."""
+    line = _strip_invisible(_CONTROL.sub("", _ESCAPES.sub("", _BREAKS.sub(" ", str(text)))))
+    return line if len(line) <= limit else line[: limit - 1] + "…"
+
+
 def _notice(address: str, rows: list[tuple[str, int]]) -> str:
-    """The wake-up line: counts and senders, never a body."""
+    """The wake-up line: counts and senders, never a body; names cleaned for the terminal."""
     urgent = sum(urgent for _, urgent in rows)
-    senders = ", ".join(dict.fromkeys(sender for sender, _ in rows))
+    senders = ", ".join(dict.fromkeys(clean_line(sender) for sender, _ in rows))
     head = f"episteme · messages: {len(rows)} new" + (f" ({urgent} urgent)" if urgent else "")
-    text = f'{head} for {address} from {senders}. Call messages(action="inbox").'
+    text = f'{head} for {clean_line(address)} from {senders}. Call messages(action="inbox").'
     flag = " Urgent (flagged by the sender, not by episteme): pause at the next safe point"
     return f"{text}{flag} and answer." if urgent else text
 
@@ -240,6 +316,7 @@ def wait(data: dict[str, Any]) -> int:
     key, token = claude_key(data["session_id"]), uuid.uuid4().hex
     with closing(sqlite3.connect(db.path, timeout=5, isolation_level=None)) as conn:
         conn.execute("pragma busy_timeout = 5000")
+        conn.execute("pragma trusted_schema = off")
         _claim(conn, key, token)
         try:
             return _poll(conn, db, key, token)

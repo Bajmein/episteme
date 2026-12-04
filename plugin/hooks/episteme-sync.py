@@ -34,14 +34,17 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
+import stat
 import subprocess  # nosec B404
 import sys
+import tempfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 
 PLUGIN = Path(__file__).resolve().parents[1]
 HOOK = PLUGIN / "hooks" / "episteme-hook.py"
@@ -57,6 +60,19 @@ MAX_DEPTH = 7  # folders below each --root
 SKIP_DIRS = {"node_modules", ".git", ".venv"}
 TIMEOUT = 120  # seconds per agy, copilot or git call
 COPILOT_PLUGIN = re.compile(r"\s*(?:[•*-]\s*)?episteme(?:@\S+)?(?:\s|$)")
+GIT_SAFE = ("git", "-c", "core.fsmonitor=false")  # never a repo's fsmonitor command
+# The servers .github/mcp.json may name, as in episteme-hook.py (a parity test keeps them equal)
+SERVER_NAMES = {"episteme", "episteme.exe"}
+RUNNERS = {"uv", "uv.exe", "uvx", "uvx.exe"}
+PACKAGES = {"episteme", "episteme-memory"}
+VALUE_FLAGS = {"--vault", "--project", "--from", "--directory"}
+WORDS = {"run", "tool"}
+NO_CWD = "NoDefaultCurrentDirectoryInExePath"  # Windows' own spelling
+PROJECT_NAME = re.compile(r"\w[\w.-]*")
+FROM_SOURCE = re.compile(  # the only ``--from``: episteme's repo (HTTPS or SSH) or its package
+    r"git\+(?:https://|ssh://git@)github\.com/Bajmein/episteme(?:\.git)?(?:@[\w./-]+)?"
+    r"|episteme-memory(?:[<>=!~][<>=!~\w.*+,-]*)?"
+)
 
 
 @dataclass
@@ -64,6 +80,7 @@ class Report:
     """What a run changed (or would change, with ``check``)."""
 
     check: bool = False
+    root: Path | None = None  # the project: nothing is written outside it
     lines: list[str] = field(default_factory=list)
     changed: int = 0
     warnings: int = 0
@@ -98,7 +115,13 @@ def _dump(data: Any) -> str:
 
 
 def _put(report: Report, path: Path, text: str, backup: bool = False) -> None:
-    """Write ``text`` to ``path`` when it differs, keeping a backup first if asked."""
+    """Write ``text`` to ``path`` when it differs, keeping a backup first if asked.
+
+    Nothing is written through a link out of the project (``_guarded``), and each write is a
+    new file moved into place.
+    """
+    if not _guarded(report, path):
+        return
     old = path.read_text(encoding="utf-8") if path.is_file() else None
     if old == text:
         return
@@ -107,10 +130,57 @@ def _put(report: Report, path: Path, text: str, backup: bool = False) -> None:
         return
     if backup and old is not None:
         saved = path.with_name(f"{path.name}.bak-episteme-v{version()}")
-        if not saved.exists():
-            saved.write_text(old, encoding="utf-8", newline="")
+        if not saved.exists() and _guarded(report, saved):
+            _write(saved, old)
+    _write(path, text)
+
+
+def _guarded(report: Report, path: Path) -> bool:
+    """Whether ``path`` may be written; a warning when it may not."""
+    if report.root is not None and _inside(report.root, path):
+        return True
+    report.warn(f"{path} es un enlace o sale del proyecto: no se escribe (actualízalo a mano)")
+    return False
+
+
+def _inside(root: Path, path: Path) -> bool:
+    """Whether ``path`` is below ``root``, with no symlink on the way, and resolves inside it.
+
+    ``realpath`` also catches what is not a symlink, such as a junction on Windows.
+    """
+    try:
+        parts = path.relative_to(root).parts
+    except ValueError:
+        return False
+    if any((root / Path(*parts[:depth])).is_symlink() for depth in range(1, len(parts) + 1)):
+        return False
+    real_root = os.path.realpath(root)
+    try:
+        return os.path.commonpath([real_root, os.path.realpath(path)]) == real_root
+    except ValueError:  # another drive on Windows
+        return False
+
+
+def _write(path: Path, text: str) -> None:
+    """Write through a temporary file in the same folder and ``os.replace``: never in place."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8", newline="")
+    mode = stat.S_IMODE(path.stat().st_mode) if path.is_file() else _new_file_mode()
+    handle, temp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="") as file:
+            file.write(text)
+        os.chmod(temp, mode)
+        os.replace(temp, path)
+    except BaseException:
+        Path(temp).unlink(missing_ok=True)
+        raise
+
+
+def _new_file_mode() -> int:
+    """The mode ``open`` gives a new file under the current umask (mkstemp's is 0o600)."""
+    umask = os.umask(0)
+    os.umask(umask)
+    return 0o666 & ~umask
 
 
 def _put_json(report: Report, path: Path, data: Any, backup: bool = False) -> None:
@@ -202,6 +272,9 @@ def _root_mcp_json(report: Report, root: Path) -> None:
     if not server:
         report.warn(f"{mcp} tapa .github/mcp.json, que no trae episteme: corre /episteme:copilot")
         return
+    if not trusted_server(server.get("command"), server.get("args", []), root):
+        report.warn(f"{mcp}: el comando de episteme de .github/mcp.json no es de confianza")
+        return
     entry = {"type": "stdio", "command": server["command"], "args": server.get("args", [])}
     servers = {**config.get("mcpServers", {}), "episteme": entry}
     _put_json(report, mcp, {**config, "mcpServers": servers})
@@ -211,15 +284,141 @@ def _tracked(root: Path, name: str) -> bool:
     """Whether git tracks ``name`` (False outside a repo); True when git cannot run."""
     try:  # git from PATH, without a shell and with a fixed list of arguments
         run = subprocess.run(  # nosec B603 B607
-            ["git", "ls-files", "--error-unmatch", name],
+            [*GIT_SAFE, "ls-files", "--error-unmatch", "--", name],
             cwd=root,
             capture_output=True,
+            env={**os.environ, "GIT_CONFIG_NOSYSTEM": "1"},
             timeout=TIMEOUT,
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
         return True
     return run.returncode == 0
+
+
+def trusted_server(command: object, args: object, root: Path) -> bool:
+    """Whether ``command`` and ``args`` start episteme: its binary, or uv/uvx naming it.
+
+    A command is a bare name or absolute path, found outside ``root`` (the project, maybe a cloned
+    repo). ``--from`` names only episteme's repo or package; ``--directory`` and ``--vault`` stay
+    outside ``root``; ``uv run`` needs ``--directory``. Commands in ``EPISTEME_HOOK_COMMANDS``
+    (``os.pathsep``-separated) pass with any arguments.
+    """
+    if not isinstance(command, str) or not _strings(args):
+        return False
+    if _listed(command):
+        return True
+    if not _outside(command, root):
+        return False
+    name = _program(command)
+    if name in SERVER_NAMES:
+        return _known_args(args, root, runner=False)
+    return name in RUNNERS and _known_args(args, root, runner=True)
+
+
+def _listed(command: str) -> bool:
+    """Whether ``EPISTEME_HOOK_COMMANDS`` names ``command``."""
+    listed = os.environ.get("EPISTEME_HOOK_COMMANDS", "").split(os.pathsep)
+    return bool(command) and command in listed
+
+
+def _strings(args: object) -> TypeGuard[list[str]]:
+    return isinstance(args, list) and all(isinstance(arg, str) for arg in args)
+
+
+def _program(command: str) -> str | None:
+    """The command's file name, lower case on Windows; None for a path relative to the cwd."""
+    name = os.path.basename(command)
+    if command != name and not os.path.isabs(command):
+        return None
+    return os.path.normcase(name)
+
+
+def _outside(command: str, root: Path) -> bool:
+    """Whether ``command`` runs a program outside ``root``: an absolute path, or a bare name found
+    on PATH. A path relative to the cwd is None here (``_program`` rejects it)."""
+    if os.path.isabs(command):
+        return not _within(command, root)
+    found = _which(command) if command == os.path.basename(command) else None
+    return found is not None and not _within(found, root)
+
+
+def _which(name: str) -> str | None:
+    """``shutil.which`` over PATH's absolute entries, never the cwd (Windows tries it first)."""
+    path = os.pathsep.join(
+        entry for entry in os.environ.get("PATH", "").split(os.pathsep) if os.path.isabs(entry)
+    )
+    saved = os.environ.get(NO_CWD)
+    os.environ[NO_CWD] = "1"
+    try:
+        return shutil.which(name, path=path)
+    finally:
+        if saved is None:
+            del os.environ[NO_CWD]
+        else:
+            os.environ[NO_CWD] = saved
+
+
+def _within(path: str, root: Path) -> bool:
+    """Whether ``path`` (relative to ``root``) resolves to ``root`` or below it."""
+    base = os.path.normcase(os.path.realpath(root))
+    target = os.path.normcase(os.path.realpath(os.path.join(root, path)))
+    try:
+        return os.path.commonpath([base, target]) == base
+    except ValueError:  # another drive
+        return False
+
+
+def _known_args(args: list[str], root: Path, runner: bool) -> bool:
+    """Only the server's flags with allowed values, ``run``, ``tool`` and the package names."""
+    parsed = _flags(args, root)
+    if parsed is None:
+        return False
+    words, flags = parsed
+    if any(word not in WORDS | PACKAGES for word in words):
+        return False
+    return not runner or _runner_ok(words, flags)
+
+
+def _flags(args: list[str], root: Path) -> tuple[list[str], set[str]] | None:
+    """The words of ``args`` and the flags that took a value; None if a value is not allowed."""
+    words: list[str] = []
+    flags: set[str] = set()
+    index = 0
+    while index < len(args):
+        flag, equals, value = args[index].partition("=")
+        index += 1
+        if flag not in VALUE_FLAGS:
+            words.append(args[index - 1])
+            continue
+        if not equals and index >= len(args):
+            return None
+        if not equals:
+            value, index = args[index], index + 1
+        if not _flag_value_ok(flag, value, root):
+            return None
+        flags.add(flag)
+    return words, flags
+
+
+def _runner_ok(words: list[str], flags: set[str]) -> bool:
+    """uv/uvx name a package; ``uv run`` needs ``--directory`` or it runs the project's own."""
+    if _runs_project(words) and "--directory" not in flags:
+        return False
+    return any(word in PACKAGES for word in words)
+
+
+def _runs_project(words: list[str]) -> bool:
+    """``uv run``, not ``uv tool run``."""
+    return "run" in words and "tool" not in words
+
+
+def _flag_value_ok(flag: str, value: str, root: Path) -> bool:
+    if flag == "--from":
+        return FROM_SOURCE.fullmatch(value) is not None
+    if flag == "--project":  # a name for episteme, never a folder for uv
+        return PROJECT_NAME.fullmatch(value) is not None
+    return not _within(value, root)  # --directory, --vault
 
 
 # Claude Code
@@ -291,7 +490,7 @@ def _add_permissions(settings: dict[str, Any], template: dict[str, Any]) -> None
 
 def sync_project(root: Path, check: bool = False) -> Report:
     """Bring one project's episteme config up to date (files only, never global)."""
-    report = Report(check=check)
+    report = Report(check=check, root=root)
     _part(report, root, "agy", lambda: has_agy(root) and sync_agy(report, root))
     _part(report, root, "copilot", lambda: has_copilot(root) and sync_copilot(report, root))
     for name in SETTINGS:

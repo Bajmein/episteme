@@ -22,7 +22,7 @@ El servidor se registra en un `.mcp.json` en la raíz del proyecto, excluido de 
 }
 ```
 
-Si tienes el binario `episteme` en el PATH (`uv tool install`), pon en `command` su ruta absoluta (`command -v episteme`) y en `args` solo `["--project", "fabrik"]`: la ruta va completa porque agy, que copia esta entrada, no expande variables. Una cuenta que no aceptó la confianza de la carpeta ve `episteme` como «⏸ Pending approval» en `/mcp` hasta aceptarla.
+Si tienes el binario `episteme` en el PATH (`uv tool install`), pon en `command` su ruta absoluta (`command -v episteme`) y en `args` solo `["--project", "fabrik"]`: la ruta va completa porque agy, que copia esta entrada, no expande variables. Los hooks de agy y Copilot solo arrancan el servidor de un proyecto si su registro pasa la lista de [Qué acepta el hook de un proyecto](hooks.md#qué-acepta-el-hook-de-un-proyecto): `--from` solo del repo de episteme o de `episteme-memory`, `--directory` y `--vault` fuera del proyecto, y `uv run` siempre con `--directory`. Un registro propio entra con `EPISTEME_HOOK_COMMANDS`. Una cuenta que no aceptó la confianza de la carpeta ve `episteme` como «⏸ Pending approval» en `/mcp` hasta aceptarla.
 
 Si el proyecto estaba registrado en scope local (`claude mcp get episteme` dice «Local config»), quita ese registro en cada cuenta (`claude mcp remove --scope local episteme`, con un respaldo del `.claude.json` antes): el scope local tiene prioridad sobre el `.mcp.json` y lo taparía.
 
@@ -132,7 +132,7 @@ El mismo plugin sirve a agy (Google Antigravity CLI): agy lee `plugin/.antigravi
 
 1. Comprueba `agy --version` y lee `command` y `args` de `episteme` en el `.mcp.json` de la raíz (respaldo: `claude mcp get episteme`, si el proyecto sigue en scope local).
 2. Si falta, propone instalar el plugin en agy (`agy plugin install <ruta del plugin | URL del repo>`).
-3. Escribe o fusiona `<proyecto>/.agents/mcp_config.json` con los mismos `command` y `args` del registro de Claude Code (sin `--directory` cuando apunta a la raíz del proyecto: agy no expande variables en esa config y lanza el servidor desde la carpeta donde corre) y `eager: true` para `context`, `search`, `read`, `remember`, `revise` y `messages` (`agy mcp add` solo escribe en global; `messages` solo existe con `[messages] enabled = true`).
+3. Escribe o fusiona `<proyecto>/.agents/mcp_config.json` con los mismos `command` y `args` del registro de Claude Code (con `--directory` como ruta absoluta del clone, escrita literal: agy no expande variables en esa config, y el hook rechaza `uv run episteme` sin `--directory`) y `eager: true` para `context`, `search`, `read`, `remember`, `revise` y `messages` (`agy mcp add` solo escribe en global; `messages` solo existe con `[messages] enabled = true`).
 4. Copia `plugin/hooks/episteme-hook.py` y `plugin/hooks/episteme-messages.py` a `<proyecto>/.agents/hooks/` y escribe o fusiona `<proyecto>/.agents/hooks.json` con la entrada `episteme` de `plugin/skills/agy/hooks.json` (`SessionStart`, `PreInvocation` y `Stop`, `uv run --quiet --script hooks/episteme-hook.py --client agy --event <evento>`; `Stop` con `timeout` de 900 s). Si `~/.gemini/config/hooks.json` trae un hook `episteme`, propone quitarlo: duplicaría la bienvenida.
 5. Si `~/.gemini/config/mcp_config.json` trae una entrada global `episteme`, explica que agy usa esa y no la del proyecto, y propone quitarla: sin eso la activación no queda hecha.
 6. Pregunta si añadir `.agents/` a `.git/info/exclude`.
