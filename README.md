@@ -82,25 +82,26 @@ Después, en cada proyecto:
 3. Aprueba los cambios: registra el servidor, configura hooks y permisos, y añade la regla al `CLAUDE.md`.
 
 > [!TIP]
-> `claude mcp list` debe mostrar `episteme` conectado. La primera vez tarda, porque se descarga. Para actualizar, repite el registro con el tag nuevo.
+> `claude mcp list` debe mostrar `episteme` conectado. La primera vez tarda, porque se descarga. Para actualizar, cambia el tag en el `.mcp.json` del proyecto.
 
 <details>
 <summary><b>Opción B · A mano (sin la skill)</b></summary>
 
-Un solo comando registra el servidor. Cambia `<proyecto>` por el nombre del tuyo.
+Un archivo `.mcp.json` en la raíz del proyecto registra el servidor, en Linux, macOS y Windows. Cambia `<proyecto>` por el nombre del tuyo.
 
-**Linux y macOS**
-
-```bash
-claude mcp add --scope local episteme -- \
-  uvx --from git+https://github.com/Bajmein/episteme@v0.35.0 episteme --project <proyecto>
+```json
+{
+  "mcpServers": {
+    "episteme": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/Bajmein/episteme@v0.35.0", "episteme", "--project", "<proyecto>"]
+    }
+  }
+}
 ```
 
-**Windows** (PowerShell, en una sola línea)
-
-```powershell
-claude mcp add --scope local episteme -- uvx --from git+https://github.com/Bajmein/episteme@v0.35.0 episteme --project <proyecto>
-```
+Sácalo de git con `.git/info/exclude` y apruébalo con `"enabledMcpjsonServers": ["episteme"]` en `.claude/settings.local.json`.
 
 Faltan los hooks, los permisos y la regla del `CLAUDE.md`: están en la [guía de instalación](docs/instalacion.md#después-de-registrar).
 

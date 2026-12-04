@@ -8,23 +8,27 @@ Lo más corto es instalar el plugin (ver [El plugin](#el-plugin)) y correr `/epi
 
 ## Linux y macOS
 
-Por HTTPS, que no pide credenciales:
+El servidor se registra en un `.mcp.json` en la raíz del proyecto, excluido de git (`.git/info/exclude`) y aprobado con `"enabledMcpjsonServers": ["episteme"]` en `.claude/settings.local.json`. Un solo archivo sirve a todas las cuentas de Claude Code de la máquina y a Copilot CLI. Por HTTPS, que no pide credenciales:
 
-```bash
-claude mcp add --scope local episteme -- \
-  uvx --from git+https://github.com/Bajmein/episteme@v0.35.0 episteme --project fabrik
+```json
+{
+  "mcpServers": {
+    "episteme": {
+      "type": "stdio",
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/Bajmein/episteme@v0.35.0", "episteme", "--project", "fabrik"]
+    }
+  }
+}
 ```
+
+Si tienes el binario `episteme` en el PATH (`uv tool install`), pon en `command` su ruta absoluta (`command -v episteme`) y en `args` solo `["--project", "fabrik"]`: la ruta va completa porque agy, que copia esta entrada, no expande variables. Una cuenta que no aceptó la confianza de la carpeta ve `episteme` como «⏸ Pending approval» en `/mcp` hasta aceptarla.
+
+Si el proyecto estaba registrado en scope local (`claude mcp get episteme` dice «Local config»), quita ese registro en cada cuenta (`claude mcp remove --scope local episteme`, con un respaldo del `.claude.json` antes): el scope local tiene prioridad sobre el `.mcp.json` y lo taparía.
 
 Quien ya use SSH con GitHub puede usar `git+ssh://git@github.com/Bajmein/episteme@v0.35.0` en su lugar. Sin `--vault` usa el vault global `~/.episteme` y lo crea, con un `episteme.toml` mínimo (zona `memory`), si no existe.
 
-Actualizar es cambiar el tag (`claude mcp remove --scope local episteme` y otra vez el `add`). Para desarrollo, una entrada aparte que no fija versión:
-
-```bash
-claude mcp add --scope local episteme-dev -- \
-  uv run --directory '${HOME}/src/episteme' episteme --project fabrik
-```
-
-Las comillas simples guardan `${HOME}` tal cual y Claude Code lo expande al arrancar el servidor, así la config no lleva la ruta de la máquina. Con comillas dobles la shell lo expande al registrar y queda la ruta completa.
+Actualizar es cambiar el tag en `args` del `.mcp.json` (con el binario, reinstalarlo con el tag nuevo). Para desarrollo, una entrada aparte `episteme-dev` en el mismo `.mcp.json` (y en `enabledMcpjsonServers`) que no fija versión: `"command": "uv", "args": ["run", "--directory", "<ruta del clone>", "episteme", "--project", "fabrik"]`.
 
 ## Windows
 
@@ -34,23 +38,17 @@ Requiere [Git for Windows](https://git-scm.com/download/win) (Claude Code ya lo 
 winget install --id=astral-sh.uv -e
 ```
 
-Se instala por HTTPS, sin iniciar sesión en GitHub:
-
-```powershell
-claude mcp add --scope local episteme -- uvx --from git+https://github.com/Bajmein/episteme@v0.35.0 episteme --project <proyecto>
-```
-
-En una sola línea: el `\` de bash no parte líneas en PowerShell. El vault por defecto es `%USERPROFILE%\.episteme`; `--vault` acepta una ruta absoluta de Windows (`C:\Users\ana\notas`). El bloque de hooks es el mismo. Dentro de WSL, sigue la instalación de Linux.
+Se instala por HTTPS, sin iniciar sesión en GitHub, con el mismo `.mcp.json` de arriba (cambia `fabrik` por tu proyecto; el binario se busca con `(Get-Command episteme).Source`). El vault por defecto es `%USERPROFILE%\.episteme`; `--vault` acepta una ruta absoluta de Windows (`"C:\\Users\\ana\\notas"` en el JSON). El bloque de hooks es el mismo. Dentro de WSL, sigue la instalación de Linux.
 
 ## Después de registrar
 
 1. `claude mcp list` (o `/mcp` dentro de Claude Code) muestra `episteme` conectado. La primera vez tarda: uv descarga el repo y las dependencias. Una sesión abierta antes del registro no ve los tools (ni sus subagentes) hasta reiniciar Claude Code.
-2. Copia el bloque de [Hooks](hooks.md) y los permisos recomendados en `.claude/settings.local.json` del proyecto, o en `.claude/settings.json` si todo el equipo tiene episteme registrado (con el servidor en scope local, a quien no lo tenga le fallarían los hooks). En modo auto, Claude Code no deja que el agente edite estos archivos: lo hace la persona.
+2. Copia el bloque de [Hooks](hooks.md) y los permisos recomendados en `.claude/settings.local.json` del proyecto, o en `.claude/settings.json` si todo el equipo tiene episteme registrado (con el servidor en un `.mcp.json` sin versionar, a quien no lo tenga le fallarían los hooks). En modo auto, Claude Code no deja que el agente edite estos archivos: lo hace la persona.
 3. Añade al `CLAUDE.md` del proyecto: «Vault `episteme`: solo los tools de episteme; ni CLI, ni Bash, ni Read/Edit/Write sobre el vault. Si los tools `mcp__episteme__*` salen como diferidos, cárgalos con ToolSearch (`select:mcp__episteme__context,mcp__episteme__search,mcp__episteme__read,mcp__episteme__remember,mcp__episteme__revise`) antes de usarlos; si no aparecen ni diferidos, dilo antes de seguir.»
 
 ## Los plugins
 
-El repo es también un marketplace de Claude Code con dos plugins. `episteme` que trae las skills (en [`plugin/skills/`](../plugin/skills/)) y el agente `episteme:extractor` (en [`plugin/agents/`](../plugin/agents/extractor.md)), que pone al día el estado de la sesión tras `/compact` o `/clear` cuando un hook lo pide, y un hook `SessionStart` (en [`plugin/hooks/`](../plugin/hooks/hooks.json)) que despierta al modelo para que lo lance sin esperar al siguiente mensaje, y un hook `PreToolUse` que aprueba el comando del script del extractor sin regla de permiso (ver [Estado de la sesión](sesion.md)). El servidor no va en el plugin: se sigue registrando en cada proyecto con `claude mcp add` y fijado a un tag. `episteme-docs` (en [`plugin-docs/`](../plugin-docs/)) trae solo la skill `/episteme-docs:docs` y es opcional: sirve si el vault tiene suites de documentación (zonas `mode = "docs"`); depende de `episteme`, que se instala con él.
+El repo es también un marketplace de Claude Code con dos plugins. `episteme` que trae las skills (en [`plugin/skills/`](../plugin/skills/)) y el agente `episteme:extractor` (en [`plugin/agents/`](../plugin/agents/extractor.md)), que pone al día el estado de la sesión tras `/compact` o `/clear` cuando un hook lo pide, y un hook `SessionStart` (en [`plugin/hooks/`](../plugin/hooks/hooks.json)) que despierta al modelo para que lo lance sin esperar al siguiente mensaje, y un hook `PreToolUse` que aprueba el comando del script del extractor sin regla de permiso (ver [Estado de la sesión](sesion.md)). El servidor no va en el plugin: se sigue registrando en el `.mcp.json` de cada proyecto, fijado a un tag. `episteme-docs` (en [`plugin-docs/`](../plugin-docs/)) trae solo la skill `/episteme-docs:docs` y es opcional: sirve si el vault tiene suites de documentación (zonas `mode = "docs"`); depende de `episteme`, que se instala con él.
 
 ```bash
 claude plugin marketplace add Bajmein/episteme
@@ -131,7 +129,7 @@ El mismo plugin sirve a agy (Google Antigravity CLI): agy lee `plugin/.antigravi
 
 `/episteme:agy`, sin argumentos y desde Claude Code, activa agy en el proyecto ya conectado con `/episteme:setup`:
 
-1. Comprueba `agy --version` y lee el registro de Claude Code (`claude mcp get episteme`).
+1. Comprueba `agy --version` y lee `command` y `args` de `episteme` en el `.mcp.json` de la raíz (respaldo: `claude mcp get episteme`, si el proyecto sigue en scope local).
 2. Si falta, propone instalar el plugin en agy (`agy plugin install <ruta del plugin | URL del repo>`).
 3. Escribe o fusiona `<proyecto>/.agents/mcp_config.json` con los mismos `command` y `args` del registro de Claude Code (sin `--directory` cuando apunta a la raíz del proyecto: agy no expande variables en esa config y lanza el servidor desde la carpeta donde corre) y `eager: true` para `context`, `search`, `read`, `remember`, `revise` y `messages` (`agy mcp add` solo escribe en global; `messages` solo existe con `[messages] enabled = true`).
 4. Copia `plugin/hooks/episteme-hook.py` y `plugin/hooks/episteme-messages.py` a `<proyecto>/.agents/hooks/` y escribe o fusiona `<proyecto>/.agents/hooks.json` con la entrada `episteme` de `plugin/skills/agy/hooks.json` (`SessionStart`, `PreInvocation` y `Stop`, `uv run --quiet --script hooks/episteme-hook.py --client agy --event <evento>`; `Stop` con `timeout` de 900 s). Si `~/.gemini/config/hooks.json` trae un hook `episteme`, propone quitarlo: duplicaría la bienvenida.
@@ -150,10 +148,10 @@ Todo lo que toca fuera del proyecto lo hace solo con la aprobación de la person
 
 GitHub Copilot CLI usa episteme con su propia config de proyecto, que solo carga si la carpeta es de confianza. `/episteme:copilot`, desde Claude Code y en un proyecto ya conectado con `/episteme:setup`:
 
-1. Comprueba `copilot --version` y lee el registro de Claude Code (`claude mcp get episteme`).
+1. Comprueba `copilot --version` y lee `command` y `args` de `episteme` en el `.mcp.json` de la raíz.
 2. Escribe o fusiona `<proyecto>/.github/mcp.json` con `episteme` (`"type": "local"`, el mismo `command` y los mismos `args` del registro, `"tools": ["*"]`). Claude Code no lee ese archivo. Copilot lee `.mcp.json` **o** `.github/mcp.json` de la raíz, nunca los dos: si la raíz tiene un `.mcp.json` (p. ej. para otro MCP), Copilot ignora `.github/mcp.json`. Entonces:
-   - si `.mcp.json` ya trae `episteme` (registro de Claude Code con `--scope project`), no hace nada más;
-   - si no lo trae y git no lo versiona, le añade `episteme` (`"type": "stdio"`, mismo `command` y `args`) y `"disabledMcpjsonServers": ["episteme"]` en `.claude/settings.local.json`, para que Claude Code no pida aprobarlo y siga con su registro local;
+   - si `.mcp.json` ya trae `episteme` (el registro de `/episteme:setup`), Copilot lo usa tal cual y no hace nada más;
+   - si no lo trae y git no lo versiona, le añade `episteme` (`"type": "stdio"`, mismo `command` y `args`);
    - si está versionado, no lo toca (llevaría rutas de la máquina al repo) y avisa de que Copilot no verá `episteme`.
 3. Copia `plugin/hooks/episteme-hook.py` y `plugin/hooks/episteme-messages.py` a `<proyecto>/.github/hooks/` y `plugin/skills/copilot/episteme.json` a `<proyecto>/.github/hooks/episteme.json`, con `sessionStart`, `userPromptSubmitted`, `postToolUse` y `agentStop` (`uv run --quiet --script "$COPILOT_PROJECT_DIR/.github/hooks/episteme-hook.py" --client copilot --event <evento>`).
 4. Escribe la regla `<proyecto>/.github/instructions/episteme.instructions.md` (`applyTo: "**"` y el cuerpo de `plugin/rules/AGENTS.md`).

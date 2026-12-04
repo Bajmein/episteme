@@ -206,7 +206,6 @@ def _root_mcp_json(report: Report, root: Path) -> None:
     entry = {"type": "stdio", "command": server["command"], "args": server.get("args", [])}
     servers = {**config.get("mcpServers", {}), "episteme": entry}
     _put_json(report, mcp, {**config, "mcpServers": servers})
-    _disable_in_claude(report, root / ".claude" / "settings.local.json")
 
 
 def _tracked(root: Path, name: str) -> bool:
@@ -222,16 +221,6 @@ def _tracked(root: Path, name: str) -> bool:
     except (OSError, subprocess.TimeoutExpired):
         return True
     return run.returncode == 0
-
-
-def _disable_in_claude(report: Report, path: Path) -> None:
-    """``disabledMcpjsonServers``: Claude Code keeps its local registration of episteme."""
-    settings = _json_or_empty(path)
-    disabled = settings.get("disabledMcpjsonServers", [])
-    if "episteme" in disabled:
-        return
-    new = {**settings, "disabledMcpjsonServers": [*disabled, "episteme"]}
-    _put_json(report, path, new, backup=True)
 
 
 # Claude Code
