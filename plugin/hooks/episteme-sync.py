@@ -15,8 +15,7 @@ Each part is synced only when the project already has it:
   hook copies, ``.github/hooks/episteme.json`` (``skills/copilot/episteme.json``) and the rule
   ``.github/instructions/episteme.instructions.md`` (``rules/AGENTS.md``). Copilot ignores
   ``.github/mcp.json`` when the root has a ``.mcp.json``: an untracked ``.mcp.json`` gains
-  ``episteme`` (and ``disabledMcpjsonServers`` in ``.claude/settings.local.json``, so Claude
-  Code keeps its own registration); a tracked one only gets a warning.
+  ``episteme``, an entry Claude Code and Copilot share; a tracked one only gets a warning.
 - Claude Code (``.claude/settings*.json`` with an ``mcp_tool`` hook of ``episteme``), against
   ``skills/setup/settings.json``: a hook is ``(event, tool, mode or action)``; a missing one is
   added with the template's matcher, one with another ``input`` gets the template's input in
