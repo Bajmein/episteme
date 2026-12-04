@@ -8,6 +8,8 @@ from pathlib import Path
 import pytest
 from conftest import mcp_client
 
+from episteme import server
+
 pytestmark = pytest.mark.anyio
 
 
@@ -85,3 +87,11 @@ async def test_instructions_mention_messages_only_when_enabled(vault: Path) -> N
     assert "messages(action=" not in off
     assert 'messages(action="inbox")' in on
     assert len(on) <= 2000
+
+
+def test_instructions_with_docs_and_messages_fit_and_name_usage_limit_and_toolsearch() -> None:
+    text = server.INSTRUCTIONS + server.DOCS_INSTRUCTIONS + server.MESSAGES_INSTRUCTIONS
+
+    assert "usage limit" in text
+    assert "ToolSearch" in text
+    assert len(text) <= 2000

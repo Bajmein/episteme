@@ -4,6 +4,10 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+### Cambiado
+
+- Las instrucciones del servidor piden guardar el estado de la sesión al acercarse el límite de uso de la cuenta y, en Claude Code, cargar con ToolSearch los tools diferidos (#149).
+
 ## [0.35.0] - 2026-12-03
 
 ### Cambiado
