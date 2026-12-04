@@ -12,6 +12,10 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 - `/episteme:scaffold` ya no crea la plantilla de PR (`pull_request_template.md`) ni `.gitmessage`, ni pregunta por `git config commit.template`: el `CONTRIBUTING.md` que crea remite a `/episteme:convenciones` (#173). En un clon con `commit.template` apuntando a `.github/.gitmessage`, `git config --unset commit.template`: si no, `git commit` falla al no encontrar la plantilla.
 
+### Quitado
+
+- `stale.yml`, `.editorconfig` y `CODEOWNERS`: nadie más abre PR ni issues, así que sobran (#180).
+
 ## [0.36.0] - 2026-12-04
 
 ### Añadido
