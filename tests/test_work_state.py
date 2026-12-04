@@ -82,6 +82,44 @@ def test_work_state_lists_branch_tag_and_changelog_in_a_repo(
     assert "gh" not in context
 
 
+def _changelog_context(repo: Path, tmp_path: Path) -> str:
+    done = _run_hook({"source": "startup", "cwd": str(repo)}, tmp_path)
+    assert done.returncode == 0
+    return json.loads(done.stdout)["hookSpecificOutput"]["additionalContext"]
+
+
+def test_work_state_reads_the_changelog_in_github(repo: Path, tmp_path: Path) -> None:
+    (repo / "CHANGELOG.md").unlink()
+    (repo / ".github").mkdir()
+    (repo / ".github" / "CHANGELOG.md").write_text(
+        "# Changelog\n\n## [Sin publicar]\n\n- From github.\n", encoding="utf-8", newline=""
+    )
+
+    context = _changelog_context(repo, tmp_path)
+
+    assert "From github." in context
+
+
+def test_work_state_prefers_the_changelog_in_github(repo: Path, tmp_path: Path) -> None:
+    (repo / ".github").mkdir()
+    (repo / ".github" / "CHANGELOG.md").write_text(
+        "# Changelog\n\n## [Sin publicar]\n\n- From github.\n", encoding="utf-8", newline=""
+    )
+
+    context = _changelog_context(repo, tmp_path)
+
+    assert "From github." in context
+    assert "Something new." not in context
+
+
+def test_work_state_without_changelog_omits_it(repo: Path, tmp_path: Path) -> None:
+    (repo / "CHANGELOG.md").unlink()
+
+    context = _changelog_context(repo, tmp_path)
+
+    assert "CHANGELOG" not in context
+
+
 def test_work_state_is_silent_outside_git(tmp_path: Path) -> None:
     plain = tmp_path / "plain"
     plain.mkdir()

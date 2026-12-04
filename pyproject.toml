@@ -24,7 +24,7 @@ dependencies = [
 [project.urls]
 Repository = "https://github.com/Bajmein/episteme"
 Issues = "https://github.com/Bajmein/episteme/issues"
-Changelog = "https://github.com/Bajmein/episteme/blob/main/CHANGELOG.md"
+Changelog = "https://github.com/Bajmein/episteme/blob/main/.github/CHANGELOG.md"
 
 [project.scripts]
 episteme = "episteme.__main__:main"

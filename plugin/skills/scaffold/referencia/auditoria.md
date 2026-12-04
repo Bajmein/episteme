@@ -28,8 +28,9 @@ Cada hallazgo se informa con su evidencia: `ruta:línea` del archivo y `ruta:lí
 - La línea de episteme está si el proyecto está conectado, idéntica a la de `/episteme:setup`.
 - Nombra `.github/CONTRIBUTING.md` y `.github/ESTILO.md` si existen.
 
-## `CHANGELOG.md`
+## `.github/CHANGELOG.md`
 
+- Vive en `.github/CHANGELOG.md`. Si sigue en la raíz, se marca «por mover (`git mv CHANGELOG.md .github/CHANGELOG.md`)».
 - Encabezado con Keep a Changelog y «Sin publicar».
 - Orden de las secciones dentro de cada versión: Añadido, Cambiado, Obsoleto, Eliminado, Corregido, Seguridad.
 - La fecha de cada versión es la de su tag (`git log -1 --format=%cs <tag>`).

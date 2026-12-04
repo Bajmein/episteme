@@ -31,6 +31,6 @@ Dependencias solo con `uv` (`uv add`), nunca `pip install`.
 - La interfaz es solo tools MCP: no hay CLI para el agente. El alcance es cerrado: fuera de `memory/`, los tools solo escriben en zonas con un tool propio (`docs` con `docs(action="write")`, `sesiones` con `session` y `planes` con `plan`), y `recall`, que solo escribe `[recall] groups` de `episteme.toml`. No hay tools para mover, renombrar ni borrar notas, ni sync, web, HTTP o embeddings; la única excepción es `docs(action="remove")`, que mueve una suite entera a `.index/trash/` y quita su zona de `episteme.toml`.
 - `tests/fixtures/` no se modifica: los tests copian el vault a `tmp_path` antes de escribir.
 - Portabilidad a Windows: rutas con `pathlib` u `os.path`, lecturas con `encoding="utf-8"` y escrituras con `newline=""`.
-- Un cambio que note quien usa episteme se anota en `CHANGELOG.md`, en «Sin publicar».
+- Un cambio que note quien usa episteme se anota en [`.github/CHANGELOG.md`](CHANGELOG.md), en «Sin publicar».
 - Si cambia un tool que nombran las skills, revisa sus `SKILL.md` (también `plugin-docs/skills/docs/SKILL.md`), `plugin/agents/extractor.md` y `plugin/rules/AGENTS.md`.
 - Commits y código en inglés, con Conventional Commits; `README.md` y `docs/` en español; `README.en.md` es la traducción del `README.md` y se actualiza en el mismo PR.

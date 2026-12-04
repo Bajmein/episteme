@@ -49,7 +49,7 @@ Con CI en verde, el PR de release (también pasa por PR) cambia:
 
 - `version` en `pyproject.toml` (luego `uv lock`), en `plugin/.claude-plugin/plugin.json`, en `plugin/.antigravity-plugin/plugin.json` y en `plugin-docs/.claude-plugin/plugin.json`. `tests/test_plugin.py` comprueba que coincidan: sin ese cambio, las skills no se actualizan.
 - En `README.md` y `README.en.md`, el badge de versión (estático), la línea «**Versión actual: vX.Y.Z.**» («**Current version: vX.Y.Z.**») y el tag de los ejemplos de instalación. En `docs/instalacion.md`, el tag de los ejemplos. El badge de cobertura no se toca.
-- En `CHANGELOG.md`, «Sin publicar» pasa a ser la versión con su fecha.
+- En `.github/CHANGELOG.md`, «Sin publicar» pasa a ser la versión con su fecha.
 
 Tras mezclarlo, el tag se crea en local (`git tag vX.Y.Z && git push --tags`); los proyectos fijan ese tag en su config. Los tags `v*` no se pueden mover ni borrar.
 

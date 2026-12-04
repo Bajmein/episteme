@@ -32,7 +32,7 @@ Los mismos comandos que corre el CI, todos en verde:
 
 ## Documentación y registro de cambios
 
-- Un cambio que nota quien usa el proyecto se anota en `CHANGELOG.md`, en «Sin publicar», en el mismo PR.
+- Un cambio que nota quien usa el proyecto se anota en [`.github/CHANGELOG.md`](CHANGELOG.md), en «Sin publicar», en el mismo PR.
 - Release: {{release}}. «Sin publicar» pasa a ser la versión con su fecha.
 - Redacción y nombres: [`ESTILO.md`](ESTILO.md).
 
