@@ -46,7 +46,7 @@ Python: el paquete pide `>=3.14` (`requires-python`, ruff `py314`); aquí y en e
 - CI: `ci.yml` (`lint`, `test` y `changes`, que salta `test` si solo cambian docs), `ci-windows.yml` y `dependency-review.yml` (revisa las dependencias de cada PR). Cobertura a Codecov, informativa.
 - CodeScene revisa cada PR y su check (gate «The Bare Minimum») tiene que pasar. En `src/` y `scripts/`: 9 o más por archivo, y un archivo tocado no baja su code health. `@CodeScene(disable:"<regla>")` solo con una línea que diga por qué.
 - MCP `codescene`, si está: `code_health_review` de lo tocado → si baja, corrige y confirma con `code_health_score` → `pre_commit_code_health_safeguard` en verde. Si falta el login o falla, dilo en una línea: basta el check del PR.
-- `CHANGELOG.md` (español, Keep a Changelog): lo que nota quien usa episteme (tools, hooks, skills, scripts, instalación) va en «Sin publicar», en el mismo PR.
+- `.github/CHANGELOG.md` (español, Keep a Changelog): lo que nota quien usa episteme (tools, hooks, skills, scripts, instalación) va en «Sin publicar», en el mismo PR.
 - Release: tag en local con CI en verde. Qué archivos cambian: «Publicar una versión» en `docs/desarrollo.md`.
 
 ## Al cambiar código

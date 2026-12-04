@@ -11,6 +11,9 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 ### Cambiado
 
 - `/episteme:scaffold` ya no crea la plantilla de PR (`pull_request_template.md`) ni `.gitmessage`, ni pregunta por `git config commit.template`: el `CONTRIBUTING.md` que crea remite a `/episteme:convenciones` (#173). En un clon con `commit.template` apuntando a `.github/.gitmessage`, `git config --unset commit.template`: si no, `git commit` falla al no encontrar la plantilla.
+- El CHANGELOG de episteme vive ahora en `.github/CHANGELOG.md` (#173).
+- `/episteme:scaffold` crea el CHANGELOG en `.github/CHANGELOG.md` y su auditoría marca «por mover» el que sigue en la raíz (#173).
+- El hook `work-state.py` lee «Sin publicar» de `.github/CHANGELOG.md` y, si no existe, del `CHANGELOG.md` de la raíz (#173).
 
 ### Quitado
 

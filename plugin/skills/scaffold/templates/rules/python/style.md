@@ -55,4 +55,4 @@ El paquete pide `{{requires_python}}` (`requires-python` de `pyproject.toml`). T
 - [ ] `{{lint}}` y `{{tests}}` en verde; `{{typecheck}}` si tocaste tipos.
 - [ ] Corre en la versión mínima de `requires-python`.
 - [ ] Sin números sueltos ni argumentos mutados.
-- [ ] Docstring, `docs/` y `CHANGELOG.md` al día si cambió algo que se nota desde fuera.
+- [ ] Docstring, `docs/` y `.github/CHANGELOG.md` al día si cambió algo que se nota desde fuera.

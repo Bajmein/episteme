@@ -2,8 +2,8 @@
 
 Runs on every source (startup, resume, clear, compact) and adds to the context the current
 branch and its sync with the remote, local branches not merged into BASE_BRANCH, other
-worktrees, the last tag, the «Sin publicar» entries of CHANGELOG.md and, when ``gh`` is
-installed, the open pull requests and issues.
+worktrees, the last tag, the «Sin publicar» entries of .github/CHANGELOG.md (or, if missing,
+the root CHANGELOG.md) and, when ``gh`` is installed, the open pull requests and issues.
 
 Reads ``cwd`` from the hook's JSON on stdin and prints
 {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": ...}}, with no
@@ -149,9 +149,13 @@ def unreleased(text: str) -> list[str]:
 
 
 def changelog_lines(root: Path) -> list[str]:
-    try:
-        entries = unreleased((root / "CHANGELOG.md").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    for path in (root / ".github" / "CHANGELOG.md", root / "CHANGELOG.md"):
+        try:
+            entries = unreleased(path.read_text(encoding="utf-8"))
+            break
+        except (OSError, ValueError):
+            continue
+    else:
         return []
     if not entries:
         return ["- CHANGELOG «Sin publicar»: vacío"]

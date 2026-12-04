@@ -34,7 +34,7 @@ Un agente de IA es como un colega brillante que cada mañana llega sin recordar 
 **Tus notas son archivos Markdown tuyos y no salen de tu máquina** (se abren con [Obsidian](https://obsidian.md/) o cualquier editor). Solo usa la red al instalar y con `/episteme-docs:docs`, si la usas.
 
 > [!NOTE]
-> **Versión actual: v0.36.0.** Funciona en Linux, macOS y Windows. Las novedades, en el [CHANGELOG](CHANGELOG.md).
+> **Versión actual: v0.36.0.** Funciona en Linux, macOS y Windows. Las novedades, en el [CHANGELOG](.github/CHANGELOG.md).
 
 ### Cómo funciona
 
@@ -184,7 +184,7 @@ Al compactar, episteme guarda el estado del trabajo; en una sesión nueva lo ret
 | [Mantención](docs/mantencion.md) | Archivado, backup y revisión |
 | [Migración de OMEGA](docs/migracion-omega.md) | Traer las memorias de OMEGA |
 | [Desarrollo](docs/desarrollo.md) | Tests, lint, CI y release |
-| [CHANGELOG](CHANGELOG.md) | Cambios de cada versión |
+| [CHANGELOG](.github/CHANGELOG.md) | Cambios de cada versión |
 
 ## Licencia
 

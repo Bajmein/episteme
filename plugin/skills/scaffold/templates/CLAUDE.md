@@ -18,7 +18,7 @@ Guía para Claude Code en este repo.
 - Dependencias: {{gestor}}.
 - Antes de cada commit: `{{lint}}` y `{{tests}}` en verde.
 - CI: {{workflows}}.
-- Release: {{release}}; en `CHANGELOG.md`, «Sin publicar» pasa a ser la versión con su fecha.
+- Release: {{release}}; en `.github/CHANGELOG.md`, «Sin publicar» pasa a ser la versión con su fecha.
 - Un cambio que nota quien usa el proyecto se anota en «Sin publicar» en el mismo PR.
 
 ## Convenciones

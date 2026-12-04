@@ -25,7 +25,7 @@ FILES = [
     "templates/README.md",
     "templates/CLAUDE.md",
     "templates/CLAUDE.local.md",
-    "templates/CHANGELOG.md",
+    "templates/github/CHANGELOG.md",
     "templates/gitignore",
     "templates/github/CONTRIBUTING.md",
     "templates/github/ESTILO.md",

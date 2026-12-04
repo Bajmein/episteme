@@ -7,7 +7,7 @@ disable-model-invocation: false
 
 # /episteme:scaffold: crear y auditar la base del proyecto
 
-Deja definido lo que queda suelto al conectar un proyecto a episteme: `README.md`, `CLAUDE.md`, `CHANGELOG.md`, `.github/` (`CONTRIBUTING.md`, `ESTILO.md`), `.claude/rules/docs.md` y `.gitignore`. Crea lo que falta desde `${CLAUDE_SKILL_DIR}/templates/` y audita lo que existe con `${CLAUDE_SKILL_DIR}/referencia/auditoria.md`. **Nunca hace commits** (los decide la persona) y nunca escribe en el vault.
+Deja definido lo que queda suelto al conectar un proyecto a episteme: `README.md`, `CLAUDE.md`, `.github/` (`CHANGELOG.md`, `CONTRIBUTING.md`, `ESTILO.md`), `.claude/rules/docs.md` y `.gitignore`. Crea lo que falta desde `${CLAUDE_SKILL_DIR}/templates/` y audita lo que existe con `${CLAUDE_SKILL_DIR}/referencia/auditoria.md`. **Nunca hace commits** (los decide la persona) y nunca escribe en el vault.
 
 Trabaja desde la raíz de git del proyecto (`git rev-parse --show-toplevel`).
 
@@ -38,7 +38,7 @@ Si salen como diferidas, carga `mcp__episteme__search` y `mcp__episteme__remembe
 
 ```sh
 cd "$(git rev-parse --show-toplevel)" && \
-ls -a README.md CLAUDE.md CLAUDE.local.md CHANGELOG.md LICENSE .gitignore .github/CONTRIBUTING.md .github/ESTILO.md .claude/rules .github/workflows 2>/dev/null; \
+ls -a README.md CLAUDE.md CLAUDE.local.md CHANGELOG.md .github/CHANGELOG.md LICENSE .gitignore .github/CONTRIBUTING.md .github/ESTILO.md .claude/rules .github/workflows 2>/dev/null; \
 git log -20 --format=%s; git tag --sort=-v:refname | head -5; \
 ls pyproject.toml uv.lock package.json pnpm-lock.yaml bun.lock package-lock.json composer.json mise.toml wp-content 2>/dev/null
 ```
@@ -63,7 +63,7 @@ Con `AskUserQuestion`, y solo lo que no se infiere:
 | --- | --- | --- |
 | `readme` | `templates/README.md` | `README.md` |
 | `claude` | `templates/CLAUDE.md` | `CLAUDE.md` |
-| `changelog` | `templates/CHANGELOG.md` | `CHANGELOG.md` |
+| `changelog` | `templates/github/CHANGELOG.md` | `.github/CHANGELOG.md` |
 | `github` | `templates/github/{CONTRIBUTING.md,ESTILO.md}` | `.github/` |
 | `reglas` | `templates/rules/docs.md` (siempre que se crea la base) y `templates/rules/regla.md` para una regla nueva | `.claude/rules/` |
 | `gitignore` | `templates/gitignore`: la base y los bloques `# stack: <id>` de los stacks detectados | `.gitignore` (solo añade) |
@@ -78,7 +78,7 @@ Locales por defecto: sus rutas van a `.git/info/exclude` y se indexan en `CLAUDE
 | --- | --- | --- |
 | `reglas-python` | `rules/python/{style,testing,security}.md` → `.claude/rules/python-{style,testing,security}.md` | Hay `pyproject.toml`. `{{requires_python}}` sale de `requires-python` |
 | `serena-python` | `rules/python/serena.md` → `.claude/rules/python-serena.md`; `hooks/python-serena.py` → `.claude/hooks/`; `serena/project.yml` y `serena/ty-lsp.sh` → `.serena/` (`chmod +x`); `settings/serena-python.json` | `uv.lock`, `ty` en el grupo `dev`, y `serena` y `serena-hooks` en el PATH (`command -v`). Si falta alguna, se informa y no se instala. Después: `serena project health-check .` |
-| `session-brief` | `hooks/session-brief.py` → `.claude/hooks/`; `settings/session-brief.json` | Ninguna. Rellena `MAP_DIRS` con las carpetas de código Python detectadas (vacía si no hay Python). Da el mapa y el índice de reglas; el estado de git y GitHub lo da el hook `work-state.py` del plugin |
+| `session-brief` | `hooks/session-brief.py` → `.claude/hooks/`; `settings/session-brief.json` | Ninguna. Rellena `MAP_DIRS` con las carpetas de código Python detectadas (vacía si no hay Python). Da el mapa y el índice de reglas; el estado de git y GitHub lo da el hook `work-state.py` del plugin, que lee `.github/CHANGELOG.md` y, si no existe, el `CHANGELOG.md` de la raíz |
 | `doc-review` | `hooks/doc-review.py` → `.claude/hooks/`; `settings/doc-review.json` | Hay `README.md` o `CLAUDE.md`. Pregunta `MODE` (`auto` por defecto, o `propose`) y si añade otros documentos a `DOCS` |
 | `claude-local` | `CLAUDE.local.md` | Se crea, o se completa, cuando se instala cualquier otro módulo |
 

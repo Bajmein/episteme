@@ -37,7 +37,7 @@ An AI agent is like a brilliant colleague who arrives every morning remembering 
 **Your notes are your own Markdown files and never leave your machine** (open them with [Obsidian](https://obsidian.md/) or any editor). It only uses the network to install and with `/episteme-docs:docs`, if you use it.
 
 > [!NOTE]
-> **Current version: v0.36.0.** Works on Linux, macOS and Windows. What is new, in the [CHANGELOG](CHANGELOG.md) (in Spanish).
+> **Current version: v0.36.0.** Works on Linux, macOS and Windows. What is new, in the [CHANGELOG](.github/CHANGELOG.md) (in Spanish).
 
 ### How it works
 
@@ -189,7 +189,7 @@ All in Spanish.
 | [Maintenance](docs/mantencion.md) | Archiving, backup and review |
 | [OMEGA migration](docs/migracion-omega.md) | Bringing over the OMEGA memories |
 | [Development](docs/desarrollo.md) | Tests, lint, CI and release |
-| [CHANGELOG](CHANGELOG.md) | Changes in each version |
+| [CHANGELOG](.github/CHANGELOG.md) | Changes in each version |
 
 ## License
 

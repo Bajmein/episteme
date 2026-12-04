@@ -125,7 +125,7 @@ En Claude Code, el plugin registra en su `hooks.json` un hook `SessionStart` (ma
 
 - la rama actual, si está al día con su remoto y cuántos archivos tienen cambios sin commit;
 - las ramas locales sin mezclar en `main`, los otros worktrees y el último tag;
-- las entradas de «Sin publicar» (o «Unreleased») de `CHANGELOG.md`, hasta 6;
+- las entradas de «Sin publicar» (o «Unreleased») de `.github/CHANGELOG.md` (si no existe, el de la raíz), hasta 6;
 - con `gh` instalado, los PR y los issues abiertos (6 s para las dos consultas).
 
 git y gh comparten un presupuesto de 10 s desde que arranca el hook: lo que no termine a tiempo se queda fuera. No lleva `systemMessage`: la persona no ve nada. Cada línea es opcional: si su comando falla, no sale. Fuera de un repo git, o ante cualquier fallo, responde `{}`. Antes lo daba el módulo local `session-brief` de `/episteme:scaffold`, que ahora solo trae el mapa de módulos y el índice de reglas.
