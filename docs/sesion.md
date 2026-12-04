@@ -64,7 +64,7 @@ El estado se guarda en tres momentos:
 
 | Momento | Quién | Cómo |
 | --- | --- | --- |
-| Mientras se trabaja | El agente | Las instrucciones del servidor le piden `session(action="save")` cuando se acuerda un plan, acaba una fase, cambia el enfoque, antes de un paso arriesgado y cuando la persona lo pide (`/episteme:sesion`) |
+| Mientras se trabaja | El agente | Las instrucciones del servidor le piden `session(action="save")` cuando se acuerda un plan, acaba una fase, cambia el enfoque, antes de un paso arriesgado, al acercarse el límite de uso de la cuenta y cuando la persona lo pide (`/episteme:sesion`) |
 | Al compactar (manual o automático) | Hooks `PreCompact` (`gate`) y `PostCompact` (`capture`) | `gate` le pide al resumen que termine con el estado al día entre `<estado-sesion>` y `</estado-sesion>` (un `# título` y las secciones de la plantilla, partiendo del último estado de la conversación). `capture` guarda ese bloque como el estado. Si lo último lo escribió el extractor, `gate` añade su cuerpo (o su ruta, si llega a 7000 caracteres), porque no está en la conversación |
 | Con `/clear` | Hooks `SessionEnd` y `SessionStart` | `end` recuerda el transcript que se cierra; `restore` devuelve el estado y pide lanzar el extractor sobre ese transcript |
 
