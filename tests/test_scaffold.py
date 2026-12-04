@@ -331,3 +331,82 @@ def test_serena_python_settings_route_remind_through_the_hook() -> None:
         'uv run --no-project python -I '
         '"$CLAUDE_PROJECT_DIR/.claude/hooks/python-serena.py" remind'
     )
+
+
+def _doc_review() -> dict:
+    return runpy.run_path(str(HOOKS / "doc-review.py"), run_name="doc_review_template")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a POSIX shell script as fsmonitor")
+def test_doc_review_git_does_not_run_the_repos_fsmonitor(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    marker = tmp_path / "fsmonitor-ran"
+    script = tmp_path / "fsmonitor.sh"
+    script.write_text(f"#!/bin/sh\necho ran > '{marker}'\n", encoding="utf-8", newline="")
+    script.chmod(0o755)
+    _git(repo, "config", "core.fsmonitor", str(script))
+
+    out = _doc_review()["git"](repo, "status", "--porcelain")
+
+    assert out is not None
+    assert not marker.exists()
+
+
+def test_doc_review_git_ignores_the_system_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: dict = {}
+
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        seen.update(argv=argv, env=kwargs["env"])
+        return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+    hook = _doc_review()
+    monkeypatch.setattr(hook["subprocess"], "run", fake_run)
+
+    hook["git"](Path.cwd(), "status")
+
+    assert seen["env"]["GIT_CONFIG_NOSYSTEM"] == "1"
+    assert seen["argv"][:3] == ["git", "-c", "core.fsmonitor=false"]
+
+
+def test_doc_review_saves_the_state_atomically(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    (root / ".git").mkdir(parents=True)
+    path = root / ".git" / "doc-review.json"
+    path.write_text("{}", encoding="utf-8", newline="")
+    before = path.stat().st_ino
+
+    _doc_review()["save_state"](root, path, {"sessions": ["s"]})
+
+    assert json.loads(path.read_text(encoding="utf-8")) == {"sessions": ["s"]}
+    assert sorted(p.name for p in path.parent.iterdir()) == ["doc-review.json"]
+    assert sys.platform == "win32" or path.stat().st_ino != before
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
+def test_doc_review_does_not_write_through_a_symlinked_state(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    (root / ".git").mkdir(parents=True)
+    victim = tmp_path / "victim.txt"
+    victim.write_text("keep", encoding="utf-8", newline="")
+    path = root / ".git" / "doc-review.json"
+    path.symlink_to(victim)
+
+    _doc_review()["save_state"](root, path, {"sessions": ["s"]})
+
+    assert victim.read_text(encoding="utf-8") == "keep"
+    assert path.is_symlink()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
+def test_doc_review_does_not_write_under_a_symlinked_git_dir(tmp_path: Path) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (root / ".git").symlink_to(elsewhere)
+
+    _doc_review()["save_state"](root, root / ".git" / "doc-review.json", {"a": 1})
+
+    assert list(elsewhere.iterdir()) == []

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import stat
 import sys
 import threading
 from collections.abc import Iterator
@@ -700,3 +702,21 @@ def test_diff_fetches_new_pages_from_the_template(
     [new] = report["new"]
     assert new["source"] == f"{base}/docs/a"
     assert Path(new["file"]).read_text(encoding="utf-8") == "# A\n\nMarkdown.\n"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permissions")
+@pytest.mark.parametrize("existing", [False, True])
+def test_prepare_inbox_is_private_to_the_owner(
+    check: ModuleType, tmp_path: Path, existing: bool
+) -> None:
+    inbox = tmp_path / "inbox"
+    if existing:
+        inbox.mkdir(mode=0o755)
+        inbox.chmod(0o755)
+    old = os.umask(0)
+    try:
+        check.prepare_inbox(inbox)
+    finally:
+        os.umask(old)
+
+    assert stat.S_IMODE(inbox.stat().st_mode) == 0o700

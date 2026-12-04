@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import ipaddress
 import json
@@ -243,9 +244,16 @@ def _first_heading(text: str) -> str | None:
     return next((m.group(1) for m in matches if m), None)
 
 
+INBOX_MODE = 0o700  # as episteme.perms.DIR_MODE: only the owner reads the downloaded pages
+
+
 def prepare_inbox(inbox: Path) -> None:
     """Create the inbox and delete the ``<hash>.md`` files of a previous run, nothing else."""
-    inbox.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.makedirs(inbox, mode=INBOX_MODE, exist_ok=True)
+    if os.name != "nt":
+        # also when it already existed; a mount that is not ours may refuse
+        with contextlib.suppress(OSError):
+            os.chmod(inbox, INBOX_MODE)
     for entry in inbox.iterdir():
         if INBOX_FILE_RE.fullmatch(entry.name) and entry.is_file():
             entry.unlink()

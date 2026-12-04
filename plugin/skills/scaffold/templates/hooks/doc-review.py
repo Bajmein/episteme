@@ -23,6 +23,7 @@ import os
 import re
 import subprocess  # nosec B404
 import sys
+import tempfile
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -38,6 +39,7 @@ SLOW_DAYS = 30  # ...or a little, but sustained
 SLOW_POINTS = 1
 UNKNOWN_TYPE_POINTS = 1
 GIT_TIMEOUT = 5
+GIT_SAFE = ("git", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false")  # no repo command
 SKIPPED_SOURCES = {"compact", "clear"}
 SESSIONS_KEPT = 20  # recent session ids that already got the notice
 HOOK_PATH = '"$CLAUDE_PROJECT_DIR/.claude/hooks/doc-review.py"'
@@ -101,11 +103,12 @@ def git(root: Path, *args: str) -> str | None:
     try:
         # fixed argv, no shell.
         done = subprocess.run(  # nosec B603 B607
-            ["git", "-c", "core.quotePath=false", *args],
+            [*GIT_SAFE, *args],
             cwd=root,
             capture_output=True,
             text=True,
             encoding="utf-8",
+            env={**os.environ, "GIT_CONFIG_NOSYSTEM": "1"},
             timeout=GIT_TIMEOUT,
             check=False,
         )
@@ -256,9 +259,27 @@ def load_state(path: Path) -> dict:
     return data if isinstance(data, dict) else {}
 
 
-def save_state(path: Path, state: dict) -> None:
-    with open(path, "w", encoding="utf-8", newline="") as f:
-        json.dump(state, f, indent=2, sort_keys=True)
+def writable(root: Path, path: Path) -> bool:
+    """Whether ``path`` may be written: not a link, and no link between ``root`` and it."""
+    try:
+        parts = path.relative_to(root).parts
+    except ValueError:  # a linked worktree keeps its state outside the root
+        return not path.is_symlink() and not path.parent.is_symlink()
+    return not any((root / Path(*parts[:depth])).is_symlink() for depth in range(1, len(parts) + 1))
+
+
+def save_state(root: Path, path: Path, state: dict) -> None:
+    """Write the state through a new file moved into place; never through a link."""
+    if not writable(root, path):
+        return
+    handle, temp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="") as f:
+            json.dump(state, f, indent=2, sort_keys=True)
+        os.replace(temp, path)
+    except BaseException:
+        Path(temp).unlink(missing_ok=True)
+        raise
 
 
 def snoozed(state: dict, doc: str, now: date) -> bool:
@@ -291,7 +312,7 @@ def notify(payload: dict) -> None:
     if session and session in seen:
         return
     items = due_docs(root, state, today())
-    save_state(path, {**state, "sessions": [*seen, session][-SESSIONS_KEPT:]})
+    save_state(root, path, {**state, "sessions": [*seen, session][-SESSIONS_KEPT:]})
     if not items:
         return
     print(
@@ -313,11 +334,11 @@ def snooze(args: list[str]) -> None:
     doc, days = args[0], int(args[1])
     root = project_root({})
     path = state_path(root) if root else None
-    if path is None:
+    if root is None or path is None:
         return
     state = load_state(path)
     until = (today() + timedelta(days=days)).isoformat()
-    save_state(path, {**state, "snoozed": {**(state.get("snoozed") or {}), doc: until}})
+    save_state(root, path, {**state, "snoozed": {**(state.get("snoozed") or {}), doc: until}})
     print(f"doc-review: {doc} pospuesto hasta {until}.")
 
 

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import runpy
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -163,3 +165,42 @@ def test_digest_prints_utf8_on_a_cp1252_stdout(
 def test_digest_refuses_a_bad_since(tmp_path: Path, digest: dict[str, Any]) -> None:
     with pytest.raises(SystemExit, match="--since"):
         digest["main"]([str(_transcript(tmp_path)), "--since", "ayer"])
+
+
+_OLD_NOISE = re.compile(
+    r"<(system-reminder|local-command-[a-z-]+|task-notification)>.*?</\1>", re.DOTALL
+)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "plain",
+        "a<system-reminder>x\ny</system-reminder>b",
+        "<local-command-stdout>o</local-command-stdout> k <task-notification>n</task-notification>",
+        "<system-reminder>unclosed and <task-notification>t</task-notification> tail",
+        "<system-reminder>a</system-reminder><system-reminder>b</system-reminder>c",
+        "<system-reminder>a<system-reminder>b</system-reminder> c</system-reminder>",
+        "<local-command-x>a</local-command-y> b</local-command-x>",
+        "</system-reminder> stray <other>kept</other>",
+    ],
+)
+def test_strip_noise_matches_the_old_regex(digest: dict[str, Any], text: str) -> None:
+    assert digest["_strip_noise"](text) == _OLD_NOISE.sub("", text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "<system-reminder>" * 12_000,
+        "<system-reminder>x" * 12_000,
+        "<local-command-a>" + "<" * 200_000,
+        "<system-reminder></task-notification>" * 6_000,
+    ],
+)
+def test_strip_noise_is_linear_on_hostile_input(digest: dict[str, Any], text: str) -> None:
+    started = time.monotonic()
+
+    digest["_strip_noise"](text[:200_000])
+
+    assert time.monotonic() - started < 0.5

@@ -1,7 +1,8 @@
 """Digest of a Claude Code transcript for the episteme extractor: what was asked, said and done.
 
-Standard library only; it runs with ``uv run --no-project --python '>=3.14' python -I``. It reads
-one ``.jsonl`` under a ``projects`` folder and prints Markdown to stdout:
+Standard library only; it runs with
+``uv run --no-config --no-project --python '>=3.14' python -I``. It reads one ``.jsonl`` under a
+``projects`` folder and prints Markdown to stdout:
 
     transcript_digest.py <transcript.jsonl> [--since <ISO date|inicio>] [--max-chars N]
 
@@ -31,9 +32,7 @@ DEFAULT_MAX_CHARS = 80000
 SINCE_ALL = "inicio"
 NOTHING = "sin novedades"
 
-_NOISE = re.compile(
-    r"<(system-reminder|local-command-[a-z-]+|task-notification)>.*?</\1>", re.DOTALL
-)
+_NOISE_OPEN = re.compile(r"<(system-reminder|local-command-[a-z-]+|task-notification)>")
 _ANALYSIS = re.compile(r"\A\s*<analysis>.*?</analysis>\s*", re.DOTALL)
 
 
@@ -42,8 +41,26 @@ def _clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit].rstrip() + " […]"
 
 
+def _strip_noise(text: str) -> str:
+    """``text`` without its ``<tag>…</tag>`` noise blocks; a linear scan, no backtracking."""
+    parts: list[str] = []
+    pos, missing = 0, set()
+    while match := _NOISE_OPEN.search(text, pos):
+        name = match.group(1)
+        end = -1 if name in missing else text.find(f"</{name}>", match.end())
+        if end == -1:
+            missing.add(name)  # no closing tag anywhere after: later openers fail too
+            parts.append(text[pos : match.end()])
+            pos = match.end()
+            continue
+        parts.append(text[pos : match.start()])
+        pos = end + len(name) + 3
+    parts.append(text[pos:])
+    return "".join(parts)
+
+
 def _clean(text: str) -> str:
-    return _NOISE.sub("", text).strip()
+    return _strip_noise(text).strip()
 
 
 def _parse_time(value: str) -> dt.datetime | None:
