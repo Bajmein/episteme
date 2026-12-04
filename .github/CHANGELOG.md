@@ -4,6 +4,8 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+## [0.38.0] - 2026-12-04
+
 ### Seguridad
 
 - Hooks de agy y Copilot CLI frente a un repo ajeno: `episteme-sync.py` escribe sin seguir enlaces simbólicos y de forma atómica; git corre sin `fsmonitor`, sin la config del sistema y, en la comprobación de versión, fuera del repo y sin su `.git/config`; la base `messages.db` se rechaza si trae vistas, triggers o tablas virtuales, o si no es del usuario; los mensajes y notas se limpian de caracteres de control; `work-state.py` corre git sin `fsmonitor`.
@@ -680,7 +682,8 @@ Sin tag propio: salió dentro de `v0.3.3`.
 - Tools `search`, `read` y `links`; `remember` y `revise` con validación del esquema; `review` y `context`; los tools para hooks.
 - `scripts/migrate_omega.py` para migrar un export de OMEGA.
 
-[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.37.0...HEAD
+[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.38.0...HEAD
+[0.38.0]: https://github.com/Bajmein/episteme/compare/v0.37.0...v0.38.0
 [0.37.0]: https://github.com/Bajmein/episteme/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/Bajmein/episteme/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/Bajmein/episteme/compare/v0.34.0...v0.35.0
