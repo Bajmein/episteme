@@ -255,7 +255,9 @@ def _own_session(session: str | None) -> bool:
     if not session or not _SAFE_ID.fullmatch(session):
         return False
     held = sessions.IDS.get("session")
-    return not (client_kind(*CALLER.get()) == "claude" and held and held != session)
+    if not held or held == session:
+        return True
+    return client_kind(*CALLER.get()) != "claude"
 
 
 def _hook_identity(engine: Engine, store: Store | None, call: HookCall) -> Identity | None:

@@ -112,12 +112,16 @@ def state_block(summary: str | None) -> tuple[str | None, str] | None:
 
 
 # @CodeScene(disable:"Excess Number of Function Arguments") the five values a hook passes
-def _is_other_session(sid: str | None, hook_event: str, source: str | None) -> bool:
-    """Whether ``sid`` is not the session id this process fixed, and no ``/clear`` renews it."""
+def release_session(hook_event: str | None, source: str | None) -> None:
+    """Let the next hook set a new session id: only a ``/clear`` renews it (write-once id)."""
+    if hook_event == "SessionStart" and source == "clear":
+        store.IDS.pop("session", None)
+
+
+def _is_other_session(sid: str | None) -> bool:
+    """Whether ``sid`` is not the session id this process fixed."""
     held = store.IDS.get("session")
-    if not sid or not held or sid == held:
-        return False
-    return not (hook_event == "SessionStart" and source == "clear")
+    return bool(sid and held and sid != held)
 
 
 def track_ids(
@@ -125,19 +129,17 @@ def track_ids(
     session: str | None,
     transcript: str | None = None,
     project_dir: str | None = None,
-    source: str | None = None,
 ) -> None:
     """Keep the session id, transcript path and worktree a hook passed, for this session.
 
     Agent calls (no ``hook_event``) and SessionEnd (its transcript is the one closing) change
     nothing. ``project_dir`` is kept only when it is an existing absolute directory. The session
-    id is write-once: once set, only a SessionStart with ``source="clear"`` (Claude Code gives
-    the cleared session a new id) replaces it, and a call with another id changes nothing.
+    id is write-once: a call with another id changes nothing until ``release_session``.
     """
     if not hook_event or hook_event == "SessionEnd":
         return
     sid = session_id(session)
-    if _is_other_session(sid, hook_event, source):
+    if _is_other_session(sid):
         return
     found = {
         "session": sid,

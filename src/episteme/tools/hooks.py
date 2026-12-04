@@ -152,7 +152,8 @@ def _register_context(server: MCPServer, engine: Engine, stores: _Stores) -> Non
         hookmode.check(hook_event)
         # File modes and subagents fire on every tool use: they never retarget the ids.
         if mode not in _FILE_MODES and not messages_tool.is_subagent(agent_id):
-            sessions.track_ids(hook_event, session, transcript, project_dir, source)
+            sessions.release_session(hook_event, source)
+            sessions.track_ids(hook_event, session, transcript, project_dir)
         req = _Request(
             mode, session, project, task, prompt, budget_tokens, hook_event, source,
             project_dir, file, relative_path, limit, agent_id,

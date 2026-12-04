@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from episteme.session.actions import from_compact_text, restore, template
-from episteme.session.capture import capture, end, track_ids
+from episteme.session.capture import capture, end, release_session, track_ids
 from episteme.session.gate import gate
 from episteme.session.store import (
     FROM_COMPACT,
@@ -34,6 +34,7 @@ __all__ = [
     "mark_compact_asked",
     "note_path",
     "previous",
+    "release_session",
     "restore",
     "rotate",
     "save",
