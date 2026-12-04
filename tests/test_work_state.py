@@ -1,0 +1,101 @@
+"""The plugin's work-state SessionStart hook (plugin/hooks/work-state.py)."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+HOOK = Path(__file__).parents[1] / "plugin" / "hooks" / "work-state.py"
+
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32", reason="builds a PATH of symlinks to git only"
+)
+
+
+def _git(cwd: Path, *args: str) -> None:
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+    subprocess.run(
+        ["git", "-c", "user.name=Ana", "-c", "user.email=ana@example.com", *args],
+        cwd=cwd, env=env, check=True, capture_output=True,
+    )
+
+
+def _git_only_path(tmp_path: Path) -> str:
+    git = shutil.which("git")
+    assert git is not None
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    (bin_dir / "git").symlink_to(git)
+    return str(bin_dir)
+
+
+def _run_hook(payload: dict, tmp_path: Path) -> subprocess.CompletedProcess[str]:
+    env = {**os.environ, "PATH": _git_only_path(tmp_path)}
+    env.pop("CLAUDE_PROJECT_DIR", None)
+    return subprocess.run(
+        [sys.executable, str(HOOK)],
+        input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8",
+        env=env, cwd=tmp_path, timeout=60, check=False,
+    )
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "CHANGELOG.md").write_text(
+        "# Changelog\n\n## [Sin publicar]\n\n- Something new.\n", encoding="utf-8", newline=""
+    )
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "feat: first")
+    _git(repo, "tag", "v1.2.3")
+    _git(repo, "switch", "-q", "-c", "feat/x")
+    return repo
+
+
+@pytest.mark.parametrize("source", ["startup", "resume", "clear", "compact"])
+def test_work_state_lists_branch_tag_and_changelog_in_a_repo(
+    repo: Path, tmp_path: Path, source: str
+) -> None:
+    done = _run_hook({"source": source, "cwd": str(repo)}, tmp_path)
+
+    assert done.returncode == 0
+    output = json.loads(done.stdout)
+    assert "systemMessage" not in output
+    assert "decision" not in output and "continue" not in output
+    hook = output["hookSpecificOutput"]
+    assert hook["hookEventName"] == "SessionStart"
+    context = hook["additionalContext"]
+    assert context.startswith("episteme · estado del trabajo\n")
+    assert "- Rama: feat/x" in context
+    assert "- Último tag: v1.2.3" in context
+    assert "Something new." in context
+    assert "gh" not in context
+
+
+def test_work_state_is_silent_outside_git(tmp_path: Path) -> None:
+    plain = tmp_path / "plain"
+    plain.mkdir()
+
+    done = _run_hook({"source": "startup", "cwd": str(plain)}, tmp_path)
+
+    assert done.returncode == 0
+    assert json.loads(done.stdout) == {}
+
+
+@pytest.mark.parametrize("stdin", ["", "not json", "[]"])
+def test_work_state_with_bad_input_prints_an_empty_object(stdin: str, tmp_path: Path) -> None:
+    done = subprocess.run(
+        [sys.executable, str(HOOK)], input=stdin, capture_output=True, text=True,
+        encoding="utf-8", env=dict(os.environ), cwd=tmp_path, timeout=60, check=False,
+    )
+
+    assert done.returncode == 0
+    assert json.loads(done.stdout) == {}
