@@ -11,8 +11,9 @@ import pytest
 import yaml
 from conftest import TODAY, mcp_client
 
+from episteme.engine import SHOWN_CUT_MARK
 from episteme.memory import REDACTED
-from episteme.plans.store import CUT_MARK, PLAN_MAX
+from episteme.plans.store import CUT_MARK, PLAN_MAX, SLUG
 
 pytestmark = pytest.mark.anyio
 
@@ -57,7 +58,7 @@ def _context(text: str) -> str:
     return json.loads(text)["hookSpecificOutput"]["additionalContext"]
 
 
-async def test_save_creates_the_copy_and_overwrites_it_by_slug(
+async def test_save_overwrites_by_slug_and_archives_the_previous_text(
     vault: Path, tmp_path: Path
 ) -> None:
     here = _worktree(tmp_path)
@@ -76,6 +77,85 @@ async def test_save_creates_the_copy_and_overwrites_it_by_slug(
     assert str(fm["saved_at"]).startswith(TODAY) and fm["source_path"] == PATH_A
     assert fm["worktree"] == Path(os.path.realpath(here)).as_posix()
     assert "Abrir el PR" in (vault / first["path"]).read_text(encoding="utf-8")
+    archived = [p for p in (vault / "planes/fabrik").glob("plan-azul-*.md")]
+    assert len(archived) == 1
+    old = _fm(archived[0])
+    assert old["status"] == "archived" and old["slug"] == archived[0].stem
+    assert "Abrir el PR" not in archived[0].read_text(encoding="utf-8")
+
+
+async def test_save_lists_only_the_current_copy_as_active(vault: Path) -> None:
+    async with mcp_client(vault) as c:
+        await c.ok("plan", action="save", plan=PLAN, plan_path=PATH_A)
+        await c.ok("plan", action="save", plan=PLAN + "3. Abrir el PR.\n", plan_path=PATH_A)
+        listed = await c.ok("plan", action="show")
+
+    assert [p["slug"] for p in listed["plans"]] == ["plan-azul"]
+
+
+async def test_save_of_the_same_text_archives_nothing(vault: Path) -> None:
+    async with mcp_client(vault) as c:
+        await c.ok("plan", action="save", plan=PLAN, plan_path=PATH_A)
+        await c.ok("plan", action="save", plan=PLAN, plan_path=PATH_A)
+
+    assert [p.name for p in (vault / "planes/fabrik").glob("*.md")] == ["plan-azul.md"]
+
+
+async def test_changes_in_the_same_second_keep_every_previous_text(vault: Path) -> None:
+    async with mcp_client(vault) as c:
+        for step in ("3. Uno.\n", "3. Dos.\n", "3. Tres.\n"):
+            await c.ok("plan", action="save", plan=PLAN + step, plan_path=PATH_A)
+
+    archived = sorted(p.stem for p in (vault / "planes/fabrik").glob("plan-azul-*.md"))
+    assert len(archived) == 2
+    texts = {(vault / f"planes/fabrik/{s}.md").read_text(encoding="utf-8") for s in archived}
+    assert any("Uno" in t for t in texts) and any("Dos" in t for t in texts)
+
+
+async def test_archived_name_of_a_long_slug_is_a_valid_slug(vault: Path) -> None:
+    slug = "p" * 80
+    path = f"/home/u/.claude/plans/{slug}.md"
+    async with mcp_client(vault) as c:
+        await c.ok("plan", action="save", plan=PLAN, plan_path=path)
+        await c.ok("plan", action="save", plan=PLAN + "3. Más.\n", plan_path=path)
+
+    archived = [p.stem for p in (vault / "planes/fabrik").glob("p*.md") if p.stem != slug]
+    assert len(archived) == 1
+    assert len(archived[0]) == 80 and SLUG.fullmatch(archived[0])
+
+
+@pytest.mark.parametrize("saved_at", ["9" * 90, "abc"])
+async def test_a_hand_edited_saved_at_still_archives_under_a_valid_name(
+    vault: Path, saved_at: str
+) -> None:
+    current = vault / "planes/fabrik/plan-azul.md"
+    async with mcp_client(vault) as c:
+        await c.ok("plan", action="save", plan=PLAN, plan_path=PATH_A)
+        text = current.read_text(encoding="utf-8")
+        old = f"saved_at: '{_fm(current)['saved_at']}'"
+        assert old in text, text
+        current.write_text(text.replace(old, f"saved_at: '{saved_at}'"), encoding="utf-8")
+        await _hook_save(c, PLAN + "3. Nuevo.\n", PATH_A)
+
+    assert "Nuevo" in current.read_text(encoding="utf-8")
+    archived = [p.stem for p in (vault / "planes/fabrik").glob("plan-azul-*.md")]
+    assert len(archived) == 1 and SLUG.fullmatch(archived[0]), archived
+
+
+async def test_hook_save_keeps_a_plan_with_the_cut_mark_of_show(vault: Path) -> None:
+    async with mcp_client(vault) as c:
+        out = await _hook_save(c, PLAN + SHOWN_CUT_MARK, PATH_A)
+
+    assert out == ""
+    assert (vault / "planes/fabrik/plan-azul.md").is_file()
+
+
+@pytest.mark.parametrize("arguments", [{"slug": "NUL"}, {"project": "CON", "slug": "plan-azul"}])
+async def test_reserved_names_carry_the_windows_hint(vault: Path, arguments: dict) -> None:
+    async with mcp_client(vault) as c:
+        text = await c.error("plan", action="show", **arguments)
+
+    assert text.startswith("invalid_argument:") and "CON, PRN, AUX, NUL" in text
 
 
 async def test_hook_save_answers_nothing_and_keeps_the_copy(vault: Path) -> None:

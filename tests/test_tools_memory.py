@@ -168,3 +168,10 @@ async def test_remember_explicit_slug(vault: Path) -> None:
             slug="checkpoint-fuera-de-change",
         )
         assert res["path"].endswith("/2026-10-19-checkpoint-fuera-de-change.md")
+
+
+async def test_remember_with_a_reserved_project_carries_the_windows_hint(vault: Path) -> None:
+    async with mcp_client(vault) as c:
+        text = await c.error("remember", type="lesson", title="t", body="b", project="CON")
+
+    assert text.startswith("invalid_schema:") and "CON, PRN, AUX, NUL" in text, text

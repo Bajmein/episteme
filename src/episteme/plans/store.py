@@ -1,9 +1,10 @@
 """The plan copies: one note per plan of plan mode in the plan zone (``planes/``).
 
 Only the ``plan`` tool writes there. The ``PreToolUse(ExitPlanMode)`` hook hands the plan text
-and its path in Claude Code's plans folder; the server never reads that folder. A copy is
-rewritten whole on each save of the same slug, archived in place (``status: archived``) and
-never deleted. The originals of Claude Code are never touched.
+and its path in Claude Code's plans folder; the server never reads that folder. A save of the
+same slug rewrites the copy whole; when the text changed, the previous one is first kept as
+``<slug>-<stamp>.md`` with ``status: archived``. Copies are archived in place and never
+deleted. The originals of Claude Code are never touched.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from episteme.errors import NOT_FOUND, EpistemeError, invalid
 from episteme.markdown import clip_with_mark, compose, parse
 from episteme.memory import redact_secrets
 from episteme.memory.schema import _PROJECT_NAME
-from episteme.names import NOT_RESERVED
+from episteme.names import NOT_RESERVED, WINDOWS_NAMES_HINT
 from episteme.vault import PLAN, SESSION, today
 from episteme.worktree import normalized_dir, resolve_project_dir, same_worktree
 
@@ -35,6 +36,8 @@ TITLE_MAX = 120  # characters of the title taken from the plan's first "# " line
 PATH_MAX = 4096  # characters of planFilePath kept as source_path
 HASH_CHARS = 12  # sha1 characters of the path when its basename is not a usable slug
 CURRENT_MAX = 64  # (project, worktree) pairs one process remembers
+SLUG_MAX = 80  # characters of a slug, as SLUG allows
+STAMP_MAX = 15  # characters of the stamp of an archived copy: AAAAMMDDTHHMMSS
 CUT_MARK = f"\n\n[episteme: plan cut at {PLAN_MAX:,} characters]"
 
 SLUG = re.compile(NOT_RESERVED + r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}")  # no Windows device name
@@ -55,6 +58,7 @@ class SaveArgs(NamedTuple):
     plan: str | None
     plan_path: str | None
     session_id: str | None = None
+    quiet: bool = False  # the ExitPlanMode hook: keep a plan taken from a cut show too
 
 
 def now() -> str:
@@ -73,7 +77,7 @@ def folder(engine: Engine, project: str) -> str:
     if not _PROJECT_NAME.fullmatch(project):
         raise invalid(
             f'project "{project}" is not a valid project name. Use 1-64 letters, digits, dots, '
-            "hyphens or underscores, not starting with a dot or hyphen."
+            f"hyphens or underscores, not starting with a dot or hyphen. {WINDOWS_NAMES_HINT}"
         )
     return f"{engine.vault.plan_zone.path}/{project}"
 
@@ -94,7 +98,8 @@ def check_slug(slug: str | None) -> str:
     value = (slug or "").strip()
     if not SLUG.fullmatch(value):
         raise invalid(
-            f'slug "{value}" is not a plan slug. Pass the slug plan(action="show") lists.'
+            f'slug "{value}" is not a plan slug. Pass the slug plan(action="show") lists. '
+            f"{WINDOWS_NAMES_HINT}"
         )
     return value
 
@@ -179,11 +184,11 @@ def _session_id(value: str | None) -> str | None:
     return value if _SESSION_ID.fullmatch(value) else None
 
 
-def _old_meta(engine: Engine, rel: str) -> dict[str, Any]:
-    """The frontmatter of the copy at ``rel`` when there is one in a plan zone."""
+def _old_copy(engine: Engine, rel: str) -> tuple[dict[str, Any], str]:
+    """The frontmatter and body of the copy at ``rel`` when there is one in a plan zone."""
     if not _in_plan_zone(engine, rel) or not engine.vault.resolve(rel).is_file():
-        return {}
-    return _read(engine, rel)[0]
+        return {}, ""
+    return _read(engine, rel)
 
 
 class _Copy(NamedTuple):
@@ -208,7 +213,8 @@ def _copy(base: str, args: SaveArgs) -> _Copy:
     text = redact_secrets(args.plan or "").strip()
     if not text:
         raise invalid("plan is empty. Pass the text of the plan.")
-    reject_shown_cut(text)
+    if not args.quiet:
+        reject_shown_cut(text)
     slug = slug_for(raw_path)
     body = _clip(text)
     source = hookmode.clean_line(redact_secrets(raw_path), PATH_MAX)
@@ -235,6 +241,37 @@ def _plan_meta(
     return {k: v for k, v in meta.items() if v is not None}
 
 
+def _stamp_of(value: Any) -> str:
+    """The digits and ``T`` of ``value``, at most ``AAAAMMDDTHHMMSS``; "" without any."""
+    return re.sub(r"[^0-9T]", "", str(value or ""))[:STAMP_MAX]
+
+
+def _stamped(slug: str, stamp: str) -> str:
+    """``<slug>-<stamp>`` with ``slug`` cut so that the whole fits ``SLUG_MAX``."""
+    return f"{slug[: SLUG_MAX - 1 - len(stamp)]}-{stamp}"
+
+
+def _archived_rel(engine: Engine, copy: _Copy, old: dict[str, Any]) -> str:
+    """A free ``<slug>-<stamp>[-n].md`` next to ``copy`` for its previous text; a valid slug."""
+    stamp = _stamp_of(old.get("saved_at") or old.get("created")) or _stamp_of(now())
+    folder_rel = copy.rel.rsplit("/", 1)[0]
+    n = 1
+    name = _stamped(copy.slug, stamp)
+    while engine.vault.resolve(f"{folder_rel}/{name}.md").exists():
+        n += 1
+        name = _stamped(copy.slug, f"{stamp}-{n}")
+    return f"{folder_rel}/{check_slug(name)}.md"
+
+
+def _archive_previous(
+    engine: Engine, copy: _Copy, old: dict[str, Any], old_body: str
+) -> None:
+    """Keep the previous text of ``copy`` as an archived plan before it is overwritten."""
+    rel = _archived_rel(engine, copy, old)
+    slug = rel.rsplit("/", 1)[1][:-3]
+    _write(engine, rel, {**old, "status": ARCHIVED, "slug": slug}, old_body)
+
+
 def save(
     engine: Engine, project: str, project_dir: str | None, args: SaveArgs
 ) -> dict[str, Any]:
@@ -251,7 +288,9 @@ def save(
         "session_id": _session_id(args.session_id),
         "worktree": resolve_project_dir(project_dir).as_posix() if project_dir else None,
     }
-    old = _old_meta(engine, copy.rel)
+    old, old_body = _old_copy(engine, copy.rel)
+    if old and old_body.strip() != copy.body.strip():
+        _archive_previous(engine, copy, old, old_body)
     _write(engine, copy.rel, _plan_meta(copy, old, fresh), f"{copy.body}\n")
     _remember_current(_key(project, project_dir), copy.rel)
     return {

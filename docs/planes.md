@@ -14,7 +14,7 @@ episteme guarda una **copia de cada plan** de plan mode de Claude Code. El agent
 
 - En `planes/<proyecto>/<slug>.md` del vault, fuera de `memory/`. `planes/` es una zona con modo `plan`; si `episteme.toml` no declara ninguna de ese modo, se añade sola (ver [Configuración](configuracion.md)).
 - Solo la escribe el tool `plan`. `revise` responde `read_only_zone: <ruta> is in a plan zone. Use plan.` y `remember` tampoco escribe ahí.
-- **Una nota por slug.** El slug es el nombre del archivo del plan sin `.md` (`plan-azul-feliz`), si son letras, dígitos, `.`, `_` o `-` (hasta 80, empezando por letra o dígito); si no, los 12 primeros caracteres del sha1 de la ruta. Si el plan se rechaza y se revisa, el `ExitPlanMode` siguiente sobrescribe la misma nota. No hay estado «aprobado» ni «rechazado».
+- **Una nota por slug.** El slug es el nombre del archivo del plan sin `.md` (`plan-azul-feliz`), si son letras, dígitos, `.`, `_` o `-` (hasta 80, empezando por letra o dígito); si no, los 12 primeros caracteres del sha1 de la ruta. Si el plan se rechaza y se revisa, el `ExitPlanMode` siguiente reescribe la misma nota; si el texto cambió, antes guarda la versión anterior como `<slug>-<AAAAMMDDTHHMMSS>.md` (la hora de su `saved_at` o, si no lo tiene, solo la fecha de `created` (`AAAAMMDD`), con `-2`, `-3`… si ya existe) con `status: archived`, así que ninguna versión se pierde. No hay estado «aprobado» ni «rechazado».
 - El frontmatter:
 
   | Clave | Valor |
@@ -35,6 +35,7 @@ episteme guarda una **copia de cada plan** de plan mode de Claude Code. El agent
 
 - **Credenciales y tamaño.** Lo que parezca una credencial en el texto, el título o la ruta se reemplaza por `[credencial omitida]`: se redacta, no se rechaza, porque el plan no se puede perder. El texto se corta en un salto de línea a los 200 000 caracteres, con la marca `[episteme: plan cut at 200,000 characters]`. `show` con `slug` devuelve el contenido cortado a 20 000 caracteres, con `truncated: true` si hubo corte; la copia entera sigue en `planes/` (se lee con `read`).
 - Si Claude Code no sustituye una variable (llega `${tool_input.plan}` tal cual), no se guarda nada.
+- El hook guarda el plan aunque su texto traiga la marca de un `show` recortado (`[episteme: cut here. …]`); `plan(action="save")` a mano lo rechaza con `invalid_argument`.
 
 ## Quién lo ve
 
@@ -80,5 +81,5 @@ La tabla es opcional y rechaza claves desconocidas.
 
 ## Límites
 
-- Varios planes en una misma sesión no se han comprobado con Claude Code: cada slug es su propia nota y el vigente es el último guardado.
+- Varios planes en una misma sesión no se han comprobado con Claude Code: cada slug es su propia nota y el vigente es el último guardado. Las versiones archivadas de un slug no cuentan como vigentes: `show` sin `slug` no las lista.
 - Comprobado en vivo el 18-11-2026 (Claude Code 2.1.327, opción «Yes, clear context»): el modelo recibe la línea «Plan de esta tarea en episteme: …» como contexto del hook `SessionStart`. Si una versión futura dejara de entregarlo, la copia sigue en `planes/` y `search` la encuentra.

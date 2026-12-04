@@ -4,11 +4,17 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+### Cambiado
+
+- `plan(action="save")` de un slug que ya existe guarda antes la versión anterior como `planes/<proyecto>/<slug>-<AAAAMMDDTHHMMSS>.md` con `status: archived` si el texto cambió: un plan revisado tras un rechazo ya no pisa el anterior.
+
 ### Corregido
 
 - `transcript_digest.py`: un plan aprobado con «Yes, clear context» (un `ExitPlanMode` rechazado más la interrupción al final del transcript) sale como una sola línea neutra y no como un rechazo; el extractor no lo guarda en «Lo que no funcionó».
 - Los recortes de texto (`clip`, `clip_at_newline`) ya no dejan una unión de ancho cero (ZWJ) al final cuando el corte cae dentro de una secuencia de emojis como `👩‍💻`.
 - La descripción del parámetro `source` del tool `context` (hook SessionStart) nombra también `resume`.
+- El hook de `ExitPlanMode` guarda el plan aunque traiga la marca de un `show` recortado; antes lo descartaba sin aviso.
+- Los errores de nombre de proyecto (`remember`, `plan`) y de slug de plan dicen qué quitar si el nombre es un dispositivo de Windows (`CON`, `NUL`…), como ya lo hacían los de ruta.
 
 ## [0.38.0] - 2026-12-04
 

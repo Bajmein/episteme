@@ -78,10 +78,12 @@ def _register_plan(server: MCPServer, engine: Engine) -> None:
         files are never read or touched. search and read find the copies; archived ones are
         hidden from search by default.
         save: write the copy of plan (one note per slug, the basename of plan_path; a save of
-        the same slug overwrites it) and make it the current plan. Credentials are redacted
+        the same slug overwrites it, first keeping the previous text as an archived
+        <slug>-<stamp>.md when it changed) and make it the current plan. Credentials are redacted
         and the text is cut at 200,000 characters. A hook variable left unsubstituted saves
         nothing. Returns {"path", "saved", "slug", "title", "created"}. With
-        hook_event="PreToolUse" (the ExitPlanMode hook) it always returns "", errors included.
+        hook_event="PreToolUse" (the ExitPlanMode hook) it always returns "", errors included,
+        and keeps a plan that carries the cut mark of show.
         show: without slug, {"plans": [...]} active plans of the project, newest first; with
         slug, that plan with its "content".
         archive: set status archived on slug, even when a session state links it; never
@@ -116,7 +118,9 @@ def _save_quietly(engine: Engine, call: _Call) -> str:
 
 
 def _save(engine: Engine, call: _Call) -> dict[str, Any]:
-    args = plans.SaveArgs(call.plan, call.plan_path, call.session)
+    args = plans.SaveArgs(
+        call.plan, call.plan_path, call.session, quiet=call.event == QUIET_EVENT
+    )
     return plans.save(engine, engine.need_project(call.project), call.project_dir, args)
 
 
