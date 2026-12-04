@@ -14,7 +14,7 @@ import re
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from episteme import hookmode
-from episteme.engine import shown_content
+from episteme.engine import reject_shown_cut, shown_content
 from episteme.errors import NOT_FOUND, EpistemeError, invalid
 from episteme.markdown import clip_with_mark, compose, parse
 from episteme.memory import redact_secrets
@@ -208,6 +208,7 @@ def _copy(base: str, args: SaveArgs) -> _Copy:
     text = redact_secrets(args.plan or "").strip()
     if not text:
         raise invalid("plan is empty. Pass the text of the plan.")
+    reject_shown_cut(text)
     slug = slug_for(raw_path)
     body = _clip(text)
     source = hookmode.clean_line(redact_secrets(raw_path), PATH_MAX)

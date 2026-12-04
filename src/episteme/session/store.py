@@ -10,7 +10,7 @@ import datetime as dt
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from episteme import untrusted
-from episteme.engine import shown_content
+from episteme.engine import reject_shown_cut, shown_content
 from episteme.errors import NOT_FOUND, EpistemeError, invalid
 from episteme.markdown import body_without_title, clip_with_mark, compose, parse
 from episteme.memory import check_files, memory_slug, template_hint
@@ -302,6 +302,11 @@ def _clean_title(title: str | None) -> str | None:
     return clean
 
 
+def clip_state(text: str) -> str:
+    """``text`` cut at a line break so that it fits ``SESSION_MAX`` with the cut mark."""
+    return clip_with_mark(text, SESSION_MAX, CUT_MARK)
+
+
 def _clean_body(body: str | None) -> str:
     """The body without its leading ``# title`` line (written from the title)."""
     text = untrusted.strip_data_frame(body or "").strip()
@@ -309,9 +314,10 @@ def _clean_body(body: str | None) -> str:
         raise invalid(
             'body is empty. Write the state with the session template (action="template").'
         )
+    reject_shown_cut(text)
     if text.split("\n", 1)[0].strip().startswith("# "):
         text = body_without_title(text).strip()
-    return clip_with_mark(text, SESSION_MAX, CUT_MARK)
+    return clip_state(text)
 
 
 def _check_origin(origin: str | None) -> str:

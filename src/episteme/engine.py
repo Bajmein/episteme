@@ -639,6 +639,15 @@ def shown_content(text: str) -> tuple[str, bool]:
     return clip_with_mark(text, READ_CAP, SHOWN_CUT_MARK), True
 
 
+def reject_shown_cut(text: str) -> None:
+    """``invalid_argument`` when ``text`` holds the notice ``shown_content`` leaves when it cuts."""
+    if SHOWN_CUT_MARK.strip() in text:
+        raise invalid(
+            "the text comes from a show that was cut (it holds the cut notice), and saving it "
+            "would lose the rest. Edit the note with the whole file (read) or in parts."
+        )
+
+
 def _truncate(text: str, start: int, end: int, cap: int) -> tuple[str, bool, int]:
     """Cut ``text`` to ``cap`` characters with a notice; return it, the flag and the last line."""
     if len(text) <= cap:

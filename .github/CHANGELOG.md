@@ -11,9 +11,9 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 - El hook `python-serena.py` de `/episteme:scaffold` guarda su estado en `~/.cache/claude-python-serena/` (carpeta 0700), con el hash del id de la sesión como nombre, en vez de en la carpeta temporal compartida.
 
 - El recall por mensaje lee como mucho 20 000 caracteres del mensaje y de la respuesta, y su búsqueda de identificadores ya no es cuadrática; el filtro de `%%` y el de código en línea de las notas tampoco.
-- `session(action="save")` y `capture` cortan el estado a 200 000 caracteres (como los planes) en vez de guardarlo entero. `show` de sesión y de plan devuelven el contenido cortado a 20 000 caracteres, con `truncated`.
+- `session(action="save")` y `capture` cortan el estado a 200 000 caracteres (como los planes) en vez de guardarlo entero, y rechazan (`invalid_argument`) un texto sacado de un `show` recortado, que perdería el resto. `show` de sesión y de plan devuelven el contenido cortado a 20 000 caracteres, con `truncated`.
 - `search` admite hasta 50 `tags` y `messages(action="done")` hasta 100 `ids` (`invalid_argument` si se pasan). Una nota de más de 2 MB no se lee.
-- `messages`: el `session_id` de Claude se fija con el primer hook y solo cambia con un `SessionStart` con `source="clear"`; un hook con otro id ya no entrega mensajes ni repone el cupo de envíos. `send` desde un proyecto fuera de `[messages] projects` da `invalid_argument`.
+- `messages`: el `session_id` de Claude se fija con el primer hook y solo cambia con un `SessionStart` con `source="clear"` o `"resume"`; un hook con otro id ya no entrega mensajes ni repone el cupo de envíos. `send` desde un proyecto fuera de `[messages] projects` da `invalid_argument`.
 
 ### Añadido
 

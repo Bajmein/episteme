@@ -45,6 +45,9 @@ _PLACEHOLDER = re.compile(r"\$\{\w+\}")
 _UNSAFE_PATH = re.compile(r"[\x00-\x1f'\"`$;|&<>]")
 
 
+RENEWING_SOURCES = ("clear", "resume")  # SessionStart sources where Claude Code gives a new id
+
+
 def clean_summary(summary: str | None) -> str:
     """The compaction summary without its leading <analysis> block, credentials redacted."""
     if _PLACEHOLDER.fullmatch((summary or "").strip()):
@@ -113,8 +116,8 @@ def state_block(summary: str | None) -> tuple[str | None, str] | None:
 
 # @CodeScene(disable:"Excess Number of Function Arguments") the five values a hook passes
 def release_session(hook_event: str | None, source: str | None) -> None:
-    """Let the next hook set a new session id: only a ``/clear`` renews it (write-once id)."""
-    if hook_event == "SessionStart" and source == "clear":
+    """Let the next hook set a new session id: only a ``/clear`` or ``/resume`` renews it."""
+    if hook_event == "SessionStart" and source in RENEWING_SOURCES:
         store.IDS.pop("session", None)
 
 
@@ -176,7 +179,8 @@ def _new_state(
     meta = store._meta({}, fresh, store.SaveArgs(title, None, session_id=sid))
     del meta["saved_at"]
     meta.update(saved_by=COMPACT_ORIGIN, compacted_at=store.now())
-    return store._store(engine, None, fresh, compose(meta, f"# {title}\n\n{section}"))
+    text = store.clip_state(f"# {title}\n\n{section}")
+    return store._store(engine, None, fresh, compose(meta, text))
 
 
 # @CodeScene(disable:"Excess Number of Function Arguments")
@@ -210,7 +214,7 @@ def capture(
     else:
         meta, body = store._read(engine, rel)
         meta.update(saved_by=COMPACT_ORIGIN, compacted_at=store.now())
-        store._write(engine, rel, meta, with_summary(body, section))
+        store._write(engine, rel, meta, store.clip_state(with_summary(body, section)))
     store._remember_current(store._key(project, project_dir), rel)
     return {"path": rel, "created": created}
 
@@ -227,7 +231,8 @@ def _capture_block(
     needed after it.
     """
     project, project_dir = where
-    block_title, body = block
+    block_title, text = block
+    body = store.clip_state(text)
     rel = store.current(engine, project, project_dir)
     old: dict[str, Any] = store._read(engine, rel)[0] if rel else {}
     title = (

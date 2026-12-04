@@ -61,19 +61,25 @@ async def test_a_hook_with_another_session_id_does_not_reset_the_budget(vault: P
     assert error.startswith("invalid_argument:")
 
 
-async def test_the_session_id_changes_only_on_session_start_clear(vault: Path) -> None:
+async def test_the_session_id_changes_only_on_session_start_clear_or_resume(vault: Path) -> None:
     _enable(vault)
     async with peer(vault, "claude-code") as b:
         await b.hook("UserPromptSubmit", prompt="hi", session="sess-a")
         first = (await b.ok("messages", action="who"))["you"]
         await b.hook("UserPromptSubmit", prompt="hi", session="sess-b")
-        await b.hook("SessionStart", session="sess-c", source="resume")
+        await b.hook("SessionStart", session="sess-c", source="startup")
         same = (await b.ok("messages", action="who"))["you"]
         await b.hook("SessionStart", session="sess-d", source="clear")
         cleared = (await b.ok("messages", action="who"))["you"]
+        await b.hook("UserPromptSubmit", prompt="hi", session="sess-e")
+        still = (await b.ok("messages", action="who"))["you"]
+        await b.hook("SessionStart", session="sess-f", source="resume")
+        resumed = (await b.ok("messages", action="who"))["you"]
 
     assert same == first
     assert cleared != first
+    assert still == cleared
+    assert resumed not in (first, cleared)
 
 
 async def test_send_from_a_project_outside_the_configured_ones_is_refused(vault: Path) -> None:

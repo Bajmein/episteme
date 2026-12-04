@@ -76,3 +76,65 @@ def test_load_refuses_an_oversize_note_before_reading_it(
 
     with pytest.raises(EpistemeError, match="invalid_argument"):
         eng.load("memory/fabrik/enorme.md")
+
+
+def _stored_states(vault: Path) -> list[str]:
+    return [p.read_text(encoding="utf-8") for p in (vault / "sesiones" / "fabrik").glob("*.md")]
+
+
+async def _capture(c, summary: str) -> None:  # type: ignore[no-untyped-def]
+    await c.ok(
+        "session", action="capture", summary=summary, session="cap-1", hook_event="PostCompact"
+    )
+
+
+async def test_capture_cuts_a_huge_state_block(vault: Path) -> None:
+    block = "## Objetivo\n\n" + LINE * (SESSION_MAX // len(LINE) * 2)
+    async with mcp_client(vault) as c:
+        await _capture(c, f"<estado-sesion>\n# Hilo\n\n{block}</estado-sesion>")
+
+    (text,) = _stored_states(vault)
+    assert "[episteme: state cut at 200,000 characters]" in text
+    assert len(text) < SESSION_MAX + 1_000
+
+
+async def test_capture_cuts_a_huge_summary_without_a_block(vault: Path) -> None:
+    summary = "Resumen largo\n" + LINE * (SESSION_MAX // len(LINE) * 2)
+    async with mcp_client(vault) as c:
+        await _capture(c, summary)
+
+    (text,) = _stored_states(vault)
+    assert "[episteme: state cut at 200,000 characters]" in text
+    assert len(text) < SESSION_MAX + 1_000
+
+
+async def test_capture_cuts_a_huge_summary_added_to_an_existing_state(vault: Path) -> None:
+    summary = "Resumen largo\n" + LINE * (SESSION_MAX // len(LINE) * 2)
+    async with mcp_client(vault) as c:
+        await c.ok("session", action="save", title="Hilo", body="## Objetivo\n\nUno.\n")
+        await _capture(c, summary)
+
+    (text,) = _stored_states(vault)
+    assert "[episteme: state cut at 200,000 characters]" in text
+    assert len(text) < SESSION_MAX + 1_000
+
+
+async def test_session_save_refuses_a_body_taken_from_a_cut_show(vault: Path) -> None:
+    async with mcp_client(vault) as c:
+        await c.ok("session", action="save", title="Largo", body="## Objetivo\n\n" + LINE * 2_000)
+        shown = await c.ok("session", action="show")
+        error = await c.error("session", action="save", body=shown["content"])
+
+    assert shown["truncated"] is True
+    assert error.startswith("invalid_argument:") and "show" in error
+
+
+async def test_plan_save_refuses_a_plan_taken_from_a_cut_show(vault: Path) -> None:
+    plan = "# Largo\n\n" + "una línea del plan bastante larga\n" * 2_000
+    async with mcp_client(vault) as c:
+        await c.ok("plan", action="save", plan=plan, plan_path=PLAN_PATH)
+        shown = await c.ok("plan", action="show", slug="plan-azul")
+        error = await c.error("plan", action="save", plan=shown["content"], plan_path=PLAN_PATH)
+
+    assert shown["truncated"] is True
+    assert error.startswith("invalid_argument:") and "show" in error
