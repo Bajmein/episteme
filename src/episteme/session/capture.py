@@ -269,6 +269,21 @@ def _below(path: str, root: str) -> list[str] | None:
     return parts if len(parts) >= 2 else None
 
 
+def _plain_absolute(raw: str) -> bool:
+    """An absolute path with no ``..`` component."""
+    return os.path.isabs(raw) and ".." not in re.split(r"[\\/]", raw)
+
+
+def _dash_free_below_root(real: str) -> bool:
+    """True when ``real`` lies under a root and no component below its project folder starts
+    with ``-``."""
+    for root in _transcript_roots():
+        parts = _below(real, root)
+        if parts is not None:
+            return not any(p.startswith("-") for p in parts[1:])
+    return False
+
+
 def valid_transcript(transcript: str | None) -> str | None:
     """A ``transcript_path`` that, once resolved, lies under a Claude ``projects`` folder.
 
@@ -276,14 +291,9 @@ def valid_transcript(transcript: str | None) -> str | None:
     project folder (whose own name, an encoded path, does start with one).
     """
     raw = transcript_path(transcript)
-    if raw is None or not os.path.isabs(raw) or ".." in re.split(r"[\\/]", raw):
+    if raw is None or not _plain_absolute(raw):
         return None
-    real = os.path.normcase(os.path.realpath(raw))
-    for root in _transcript_roots():
-        parts = _below(real, root)
-        if parts is not None:
-            return None if any(p.startswith("-") for p in parts[1:]) else raw
-    return None
+    return raw if _dash_free_below_root(os.path.normcase(os.path.realpath(raw))) else None
 
 
 def end(transcript: str | None, reason: str | None = None) -> dict[str, Any]:

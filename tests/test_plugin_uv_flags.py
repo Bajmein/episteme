@@ -18,12 +18,9 @@ HOOK_FILES = [
 
 def _commands(node: object) -> list[str]:
     """Every ``command`` and ``bash`` string of a hooks file, wherever it is nested."""
-    if isinstance(node, dict):
-        found = [v for k, v in node.items() if k in ("command", "bash") and isinstance(v, str)]
-        return found + [c for v in node.values() for c in _commands(v)]
-    if isinstance(node, list):
-        return [c for v in node for c in _commands(v)]
-    return []
+    children = node.values() if isinstance(node, dict) else node if isinstance(node, list) else []
+    own = [v for k, v in node.items() if k in ("command", "bash")] if isinstance(node, dict) else []
+    return [c for c in own if isinstance(c, str)] + [c for v in children for c in _commands(v)]
 
 
 @pytest.mark.parametrize("path", HOOK_FILES, ids=lambda p: p.parent.name)

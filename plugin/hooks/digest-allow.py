@@ -63,12 +63,17 @@ def _below(path: str, root: str) -> list[str] | None:
     return parts if len(parts) >= 2 else None
 
 
+def _clean_path(raw: str) -> bool:
+    """An absolute ``.jsonl`` with no shell, control or bidi character and no ``..``."""
+    hidden = any(unicodedata.category(c) in INVISIBLE for c in raw)
+    if len(raw) > PATH_MAX or not raw.endswith(".jsonl") or hidden:
+        return False
+    return UNSAFE.search(raw) is None and os.path.isabs(raw) and ".." not in re.split(r"[\\/]", raw)
+
+
 def transcript_in_root(raw: str) -> bool:
     """True for an absolute ``.jsonl`` under a Claude ``projects`` folder (see the docstring)."""
-    hidden = any(unicodedata.category(c) in INVISIBLE for c in raw)
-    if len(raw) > PATH_MAX or not raw.endswith(".jsonl") or UNSAFE.search(raw) or hidden:
-        return False
-    if not os.path.isabs(raw) or ".." in re.split(r"[\\/]", raw):
+    if not _clean_path(raw):
         return False
     real = os.path.normcase(os.path.realpath(raw))
     for root in _roots():
