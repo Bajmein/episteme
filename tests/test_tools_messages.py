@@ -218,9 +218,11 @@ async def test_stop_reminds_an_open_urgent_message_twice(vault: Path) -> None:
 
     assert first["hookSpecificOutput"]["hookEventName"] == "Stop"
     assert "1 new (1 urgent)" in first["hookSpecificOutput"]["additionalContext"]
+    assert "flagged by the sender" in first["hookSpecificOutput"]["additionalContext"]
     reminder = second["hookSpecificOutput"]["additionalContext"]
     assert "still open" in reminder
-    assert f"[{sent['id']}] from " in reminder and ": now" in reminder
+    assert f"[{sent['id']}] from " in reminder and "\nnow\n" in reminder
+    assert "lo marcó el remitente" in reminder
     assert "still open" in third["hookSpecificOutput"]["additionalContext"]
     assert fourth == ""
 

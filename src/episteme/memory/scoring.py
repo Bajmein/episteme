@@ -39,8 +39,12 @@ def welcome_score(row: Any, now: dt.date) -> float:
 def entry_line(row: Any) -> str:
     sentence = clean_line(memory_description(row["description"], row["body"]))
     tail = f" — {sentence}" if sentence else ""
-    title = clean_line(row["title"])
-    return f"- [{row['type']} p{row['priority']}] {title} ({row['path']}){tail}"
+    return f"- {row_tag(row)} {clean_line(row['title'])} ({clean_line(row['path'])}){tail}"
+
+
+def row_tag(row: Any, extra: str = "") -> str:
+    """``[<type> p<priority><extra>]`` for a memory row, each field on one clean line."""
+    return f"[{clean_line(row['type'])} p{clean_line(row['priority'])}{extra}]"
 
 
 def _neg_date(value: str | None) -> int:

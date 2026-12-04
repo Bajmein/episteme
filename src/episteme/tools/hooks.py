@@ -202,9 +202,11 @@ def _dispatch(engine: Engine, stores: _Stores, req: _Request) -> str:
 
 
 def _reply(hook_event: str | None, text: str, data: Any, notice: str = "") -> str:
-    """Render for a hook when hook_event is set, else dump the JSON data."""
+    """Render for a hook (secrets redacted) when hook_event is set, else dump the JSON data."""
     if hook_event:
-        return hookmode.render(hook_event, text, notice)
+        return hookmode.render(
+            hook_event, memory.redact_secrets(text), memory.redact_secrets(notice)
+        )
     return dump(data)
 
 
@@ -377,9 +379,8 @@ def _greet(call: _Call, prompt: str | None, source: str | None) -> str:
         out.blocks.append(prompting.state_nudge(st, every))
     notice = _trail_block(engine, st, out, source) if resend else ""
     text = "\n\n".join(b for b in out.blocks if b)
-    if hook_event:
-        return hookmode.render(hook_event, text, notice)
-    return dump({"text": text, "entries": out.entries, "already_sent": not welcomed})
+    data = {"text": text, "entries": out.entries, "already_sent": not welcomed}
+    return _reply(hook_event, text, data, notice)
 
 
 class _Blocks:
@@ -453,6 +454,4 @@ def _task(engine: Engine, args: _TaskArgs) -> str:
     text, entries = memory.task_context(
         engine, args.task, args.project, args.budget_tokens, skip=skip
     )
-    if args.hook_event:
-        return hookmode.render(args.hook_event, text)
-    return dump({"text": text, "entries": entries})
+    return _reply(args.hook_event, text, {"text": text, "entries": entries})

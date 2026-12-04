@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import unicodedata
 from typing import Any
 
 from episteme.errors import invalid
@@ -20,7 +21,12 @@ NOTICE_RESET = "\x1b[0m"
 CAP = 10_000
 LINE_MAX = 120
 NOTICE_MAX = 600
-_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\u061c]")
+# Controls, line/paragraph separators and the invisible ranges (all of category Cf is also
+# dropped in ``_strip_invisible``): soft hyphen, variation selectors, Unicode Tags (U+E0000).
+_CONTROL = re.compile(
+    r"[\x00-\x1f\x7f-\x9f\xad\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff\u061c"
+    r"\ufe00-\ufe0f\ufff9-\ufffb\U000e0000-\U000e007f\U000e0100-\U000e01ef]"
+)
 _BREAKS = re.compile(r"[\t\r\n]+")
 # Whole escape sequences, so their parameters do not stay behind as text: CSI (ESC [ or
 # 0x9b, e.g. "\x1b[2J"), OSC, DCS, SOS, PM and APC strings up to BEL or ST, and the
@@ -38,13 +44,17 @@ def check(event: str | None) -> None:
         raise invalid(f'hook_event must be one of {", ".join(EVENTS)}, got "{event}".')
 
 
+def _strip_invisible(text: str) -> str:
+    return "".join(ch for ch in text if unicodedata.category(ch) != "Cf")
+
+
 def clean_line(text: object, limit: int = LINE_MAX) -> str:
     """One printable line: escape sequences and control characters dropped, cut at ``limit``.
 
     Titles and task names come from notes and project files, so they must not reach the
     person's terminal with escape sequences.
     """
-    line = _CONTROL.sub("", _ESCAPES.sub("", _BREAKS.sub(" ", str(text))))
+    line = _strip_invisible(_CONTROL.sub("", _ESCAPES.sub("", _BREAKS.sub(" ", str(text)))))
     return line if len(line) <= limit else line[: limit - 1] + "…"
 
 
@@ -96,7 +106,8 @@ def _notice_allowed(event: str, messages: bool) -> bool:
 def render(event: str, text: str, notice: str = "", *, messages: bool = False) -> str:
     """A hookSpecificOutput JSON object with additionalContext for every context event.
 
-    Plain text is not used: Claude Code 2.1.322 drops it for ``mcp_tool`` hooks.
+    Plain text is not used: Claude Code 2.1.322 drops it for ``mcp_tool`` hooks. Each line of
+    ``text`` is cleaned like ``clean_line`` but not shortened, as in ``render_instructions``.
 
     ``notice`` is a short message for the person, not the model, one item per line: it goes
     out as a coloured ``systemMessage`` (each line cleaned, at most ``NOTICE_MAX`` characters),
@@ -115,6 +126,7 @@ def render(event: str, text: str, notice: str = "", *, messages: bool = False) -
     out: dict[str, Any] = {}
     if notice:
         out["systemMessage"] = paint(clean_block(notice, NOTICE_MAX))
+    text = "\n".join(clean_line(line, len(line) + 1) for line in text.splitlines())
     if text.strip():
         text = text.strip("\n")
         if len(text) > CAP:

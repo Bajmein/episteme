@@ -180,6 +180,26 @@ def test_clean_line_drops_bidi_marks() -> None:
     assert hookmode.clean_line("a\u061cb\u202ec\u2066d") == "abcd"
 
 
+@pytest.mark.parametrize(
+    "invisible",
+    ["\U000e0001\U000e0041\U000e007f", "\u00ad", "\ufff9\ufffa\ufffb", "\ufe0f", "\U000e0100"],
+)
+def test_clean_line_drops_tags_and_other_invisible_characters(invisible: str) -> None:
+    assert hookmode.clean_line(f"a{invisible}b") == "ab"
+
+
+def test_clean_line_keeps_ordinary_emoji_and_text() -> None:
+    assert hookmode.clean_line("ok 🚀 ñ") == "ok 🚀 ñ"
+
+
+def test_render_does_not_shorten_long_context_lines() -> None:
+    line = "y" * 300
+
+    out = json.loads(hookmode.render("SessionStart", f"{line}​"))
+
+    assert out["hookSpecificOutput"]["additionalContext"] == line
+
+
 def test_clean_line_cuts_long_text() -> None:
     cleaned = hookmode.clean_line("x" * 500)
 

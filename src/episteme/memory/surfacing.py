@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
+from episteme import untrusted
 from episteme.errors import invalid
 from episteme.hookmode import clean_line
 from episteme.markdown import (
@@ -84,7 +85,8 @@ def _surface_text(rel: str, picked: list[tuple[Any, str]], omitted: int) -> str:
     """The hook text for ``picked``; ``omitted`` counts the memories already shown."""
     if not picked:
         return ""
-    head = f"Memories about {rel}" + (f" (+{omitted} ya mostradas)" if omitted else "") + ":"
+    shown = f" (+{omitted} ya mostradas)" if omitted else ""
+    head = f"Memories about {clean_line(rel)}{shown}:"
     return "\n".join([head] + [entry_line(r) for r, _ in picked])
 
 
@@ -172,9 +174,9 @@ def constraints(
     ]
     text = ""
     if items:
-        parts = [f"Constraints that apply to {rel}:"]
+        parts = [f"Constraints that apply to {clean_line(rel)}:"]
         for item in items:
-            parts.append(f"- {clean_line(item['title'])} ({item['path']})")
-            parts.append(item["body"])
+            parts.append(f"- {clean_line(item['title'])} ({clean_line(item['path'])})")
+            parts.append(untrusted.hook_text(item["body"]))
         text = "\n".join(parts)
     return text, {"file": rel, "constraints": items}

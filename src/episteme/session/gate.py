@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from episteme import untrusted
 from episteme.markdown import body_without_title
 from episteme.memory import TEMPLATES
 from episteme.session import store
@@ -52,7 +53,7 @@ def _extracted_state(engine: Engine, project: str, project_dir: str | None) -> s
     content = body_without_title(body.strip()).strip()
     if len(content) >= STATE_IN_INSTRUCTIONS_MAX:
         return f"{EXTRACTED_HEAD} `{rel}` (léelo con read si hace falta)."
-    return f"{EXTRACTED_HEAD}\n\n{content}"
+    return f"{EXTRACTED_HEAD}\n\n{untrusted.as_data('estado de sesión', content)}"
 
 
 def gate(engine: Engine, project: str, project_dir: str | None) -> str | None:

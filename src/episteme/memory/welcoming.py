@@ -82,11 +82,11 @@ class _Page:
 
 
 def _reminder_line(r: Any) -> str:
-    return f"- [{r['due']}] {clean_line(r['title'])} ({r['path']})"
+    return f"- [{clean_line(r['due'])}] {clean_line(r['title'])} ({clean_line(r['path'])})"
 
 
 def _next_session_line(r: Any) -> str:
-    return f"- {clean_line(r['title'])} ({r['path']})"
+    return f"- {clean_line(r['title'])} ({clean_line(r['path'])})"
 
 
 def _archive_shown(engine: Engine, paths: list[str]) -> None:

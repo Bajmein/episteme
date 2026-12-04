@@ -19,7 +19,7 @@ from typing import Annotated, Any
 from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
-from episteme import hookmode, prompting
+from episteme import hookmode, prompting, untrusted
 from episteme import session as sessions
 from episteme.engine import Engine
 from episteme.errors import EpistemeError, invalid
@@ -41,6 +41,7 @@ _ALLOWED = {
 }
 MAX_REMINDER_TURNS = 5  # agent turns since the last human prompt that still get Stop reminders
 BODIES_MAX = hookmode.CAP - 1_000  # bodies per hook answer; the rest is header and "more"
+URGENT_FLAG = "(urgente: lo marcó el remitente)"  # the sender's flag, not episteme's judgement
 AGY_NAMES = ("agy", "antigravity")  # fragments of the MCP client name of agy
 ACCOUNT_PREFIX = ".claude-"
 DEFAULT_ACCOUNT = "default"
@@ -255,19 +256,28 @@ def _hook_identity(engine: Engine, store: Store | None, call: HookCall) -> Ident
 
 def _notice_text(notice: Notice) -> str:
     urgent = f" ({notice.urgent} urgent)" if notice.urgent else ""
-    senders = ", ".join(notice.senders)
+    senders = ", ".join(map(untrusted.field, notice.senders))
     text = (
         f"episteme · messages: {notice.count} new{urgent} for {notice.address} from "
         f'{senders}. Call messages(action="inbox").'
     )
     if notice.urgent:
-        text += " Urgent: pause at the next safe point and answer."
+        text += " Urgent (flagged by the sender, not by episteme): pause at the next safe point"
+        text += " and answer."
     return text
 
 
 def _visible_line(notice: Notice) -> str:
     urgent = " (urgent)" if notice.urgent else ""
-    return f"› Message from {', '.join(notice.senders)}{urgent}"
+    return f"› Message from {', '.join(map(untrusted.field, notice.senders))}{urgent}"
+
+
+def _message_block(item: dict[str, Any]) -> str:
+    """One message: its id and sender, then its body as data (it is another agent's text)."""
+    flag = f" {URGENT_FLAG}" if item["urgent"] else ""
+    head = f"[{item['id']}] from {untrusted.field(item['from'])}{flag}:"
+    label = f"mensaje {item['id']}"
+    return f"{head}\n{untrusted.as_data(label, item['body'])}"
 
 
 def _bodies_text(items: list[dict[str, Any]], address: str, more: int) -> str:
@@ -275,9 +285,7 @@ def _bodies_text(items: list[dict[str, Any]], address: str, more: int) -> str:
     # The "episteme · messages:" prefix keeps an agentStop "block" reason, which Copilot
     # sends back as a prompt, from passing for a human one (prompting.HARNESS_PREFIXES).
     lines = [f"episteme · messages: delivered to {address}:"]
-    for item in items:
-        flag = " (urgent)" if item["urgent"] else ""
-        lines.append(f"[{item['id']}] from {item['from']}{flag}: {item['body']}")
+    lines += [_message_block(item) for item in items]
     if more:
         lines.append(
             f"{more} more waiting: they come with the next hook, or call "
@@ -289,7 +297,7 @@ def _bodies_text(items: list[dict[str, Any]], address: str, more: int) -> str:
 def _reminder_text(items: list[dict[str, Any]], address: str) -> str:
     """The open urgent messages again, with their bodies and how to close them."""
     lines = [f"episteme · messages: urgent message(s) for {address} still open (not done):"]
-    lines += [f"[{item['id']}] from {item['from']} (urgent): {item['body']}" for item in items]
+    lines += [_message_block(item) for item in items]
     ids = ", ".join(str(item["id"]) for item in items)
     lines.append(
         f'Answer it and mark it done: messages(action="send", reply_to={items[0]["id"]}, '
@@ -306,7 +314,7 @@ def _bodies(store: Store, who: Identity) -> tuple[str, str]:
     items = store.inbox(who, max_chars=BODIES_MAX)
     if not items:
         return "", ""
-    senders = ", ".join(dict.fromkeys(item["from"] for item in items))
+    senders = ", ".join(dict.fromkeys(untrusted.field(item["from"]) for item in items))
     text = _bodies_text(items, store.touch(who), store.unread(who))
     return text, f"› Message from {senders}"
 

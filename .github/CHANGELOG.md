@@ -21,12 +21,18 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 - Las entradas de `files` de una memoria admiten hasta 512 caracteres, y el patrón que casa con todo se detecta sin expresión regular.
 - `revise` comprueba el cuerpo final: rechaza un `edit` o un `append` que deje una credencial nueva en la nota, aunque el texto nuevo solo la complete.
 - El registro de actividad redacta solo la credencial de un argumento (antes lo sustituía entero) y recorre listas y dicts con tope.
+- El texto de notas, estados de sesión y mensajes que los hooks ponen en el contexto se trata como dato: sale redactado y sin secuencias de escape, caracteres invisibles ni etiquetas Unicode, ninguna línea puede pasar por una de episteme, y los estados y mensajes van entre `episteme · dato: …` y `episteme · fin del dato` con un aviso. La urgencia de un mensaje se presenta como marca del remitente. Las Normas y las constraints siguen siendo órdenes. `session(action="save")` y `capture` quitan el marco de dato si el modelo lo copia al guardar un estado.
+- Las instrucciones del servidor dicen que el texto de notas, docs y mensajes es dato y que solo mandan la persona, los hooks de episteme, las Normas y las constraints.
 
 ### Corregido
 
 - El índice vuelve a comprobar cada nota con las reglas del vault al cargarla, así que un symlink cambiado después de indexar no la saca del vault.
 - `docs(action="remove")` rechaza una suite dentro de un symlink, no solo el symlink final.
 - `recall` lee y escribe `[recall] groups` bajo el bloqueo de escritura: dos cambios a la vez ya no se pisan, y un `episteme.toml` roto da `invalid_argument`. Los nombres de proyecto de `recall` se validan como los de las memorias.
+
+### Añadido
+
+- Un test comprueba que las instrucciones y las descripciones y esquemas de los tools no llevan caracteres invisibles, texto en base64 largo ni marcas `<IMPORTANT>` o `<SYSTEM>` (criterio de AgentShield, MIT).
 
 ## [0.37.0] - 2026-12-04
 

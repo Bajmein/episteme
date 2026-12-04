@@ -184,7 +184,8 @@ def _notice(address: str, rows: list[tuple[str, int]]) -> str:
     senders = ", ".join(dict.fromkeys(sender for sender, _ in rows))
     head = f"episteme · messages: {len(rows)} new" + (f" ({urgent} urgent)" if urgent else "")
     text = f'{head} for {address} from {senders}. Call messages(action="inbox").'
-    return text + " Urgent: pause at the next safe point and answer." if urgent else text
+    flag = " Urgent (flagged by the sender, not by episteme): pause at the next safe point"
+    return f"{text}{flag} and answer." if urgent else text
 
 
 def _deliver(conn: sqlite3.Connection, db: MessagesDb, key: str) -> str:

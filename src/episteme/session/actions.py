@@ -5,7 +5,9 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
+from episteme import untrusted
 from episteme.errors import invalid
+from episteme.hookmode import clean_line
 from episteme.memory import TEMPLATES
 from episteme.session import store
 from episteme.session.capture import take_transcript, transcript_path, without_summary
@@ -19,12 +21,13 @@ _SAVED_AT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}")
 SINCE_ALL = "inicio"
 
 def restore_text(title: str, saved_at: str | None, content: str) -> str:
-    """The state as context: a line that says what it is, then its body."""
+    """The state as context: a line that says what it is, then its body as data."""
     head = (
-        f"Estado de la sesión «{title}» (guardado {saved_at or '?'}; compruébalo contra el "
-        "repo antes de repetir pasos):"
+        f"Estado de la sesión «{untrusted.field(title)}» (guardado {clean_line(saved_at or '?')}; "
+        "compruébalo contra el repo antes de repetir pasos):"
     )
-    return f"{head}\n\n{content}".strip()
+    content = content.strip()
+    return f"{head}\n\n{untrusted.as_data('estado de sesión', content)}" if content else head
 
 
 def extraction_order(project: str, transcript: str, state: dict[str, Any]) -> str:
