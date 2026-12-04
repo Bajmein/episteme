@@ -11,6 +11,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
+from episteme.errors import EpistemeError
 from episteme.index.ingest import build_resolver, insert_note, relink
 from episteme.index.query import Built, build_where, extra_filters
 from episteme.index.schema import (
@@ -274,13 +275,14 @@ class Index:
         return {a for (a,) in ((r["alias"].strip().lower(),) for r in rows) if a}
 
     def _load(self, rel: str) -> tuple[str, tuple[int, int], ParsedNote] | None:
-        path = self.vault.root / rel
         try:
+            # A symlink may have been repointed since the folder listing was cached.
+            path = self.vault.resolve(rel)
             st = path.stat()
             if _too_big(rel, st.st_size, self._too_big_warned):
                 return None
             text = path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
+        except OSError, EpistemeError:
             return None
         return rel, (st.st_mtime_ns, st.st_size), parse(text, rel)
 

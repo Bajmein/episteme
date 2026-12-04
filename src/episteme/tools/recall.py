@@ -9,6 +9,7 @@ from pydantic import Field
 
 from episteme.engine import Engine
 from episteme.errors import invalid
+from episteme.memory.schema import _PROJECT_NAME
 from episteme.tools.args import dump
 from episteme.vault import Recall
 
@@ -56,10 +57,20 @@ def _check_args(action: str, given: dict[str, Any]) -> None:
     _check_needs(action, passed)
 
 
-def _check_name(name: str, recall: Recall) -> None:
-    """Refuse an empty name, ``_shared`` and a private project."""
+def _check_shape(name: str) -> None:
+    """Refuse an empty name or one the memories' ``project`` could not hold."""
     if not name:
         raise invalid("a project name is empty. Pass non-empty project names.")
+    if not _PROJECT_NAME.fullmatch(name):
+        raise invalid(
+            f'"{name}" is not a project name. Use letters, digits, ".", "-" and "_" '
+            "(up to 64), as in the memories' project."
+        )
+
+
+def _check_name(name: str, recall: Recall) -> None:
+    """Refuse an empty name, one that is not a project name, ``_shared`` and a private project."""
+    _check_shape(name)
     if name == "_shared":
         raise invalid('"_shared" is always included. Drop it from projects.')
     if name in recall.private:
@@ -112,13 +123,14 @@ def _view(recall: Recall) -> dict[str, Any]:
 
 
 def _change(engine: Engine, action: str, projects: list[str] | None, group: int | None) -> str:
-    recall = engine.vault.config.recall
-    groups = [list(g) for g in recall.groups]
-    if action == ADD:
-        new = _add(groups, _projects(projects or [], recall), group)
-    else:
-        new = _remove(groups, projects, group)
-    return dump({**_view(engine.vault.set_recall_groups(new)), "note": NOTE})
+    def change(recall: Recall) -> list[list[str]]:
+        """The new groups from those in episteme.toml now (run under the vault's write lock)."""
+        groups = [list(g) for g in recall.groups]
+        if action == ADD:
+            return _add(groups, _projects(projects or [], recall), group)
+        return _remove(groups, projects, group)
+
+    return dump({**_view(engine.vault.update_recall_groups(change)), "note": NOTE})
 
 
 def _register_recall(server: MCPServer, engine: Engine) -> None:

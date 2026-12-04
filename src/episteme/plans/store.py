@@ -18,6 +18,7 @@ from episteme.errors import NOT_FOUND, EpistemeError, invalid
 from episteme.markdown import clip_at_newline, compose, parse
 from episteme.memory import redact_secrets
 from episteme.memory.schema import _PROJECT_NAME
+from episteme.names import NOT_RESERVED
 from episteme.vault import PLAN, SESSION, today
 from episteme.worktree import normalized_dir, resolve_project_dir, same_worktree
 
@@ -35,7 +36,7 @@ HASH_CHARS = 12  # sha1 characters of the path when its basename is not a usable
 CURRENT_MAX = 64  # (project, worktree) pairs one process remembers
 CUT_MARK = f"\n\n[episteme: plan cut at {PLAN_MAX:,} characters]"
 
-SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}")
+SLUG = re.compile(NOT_RESERVED + r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}")  # no Windows device name
 # A hook variable Claude Code did not substitute, e.g. "${tool_input.plan}".
 _PLACEHOLDER = re.compile(r"\$\{[\w.]+\}")
 _SESSION_ID = re.compile(r"[\w-]{1,128}")

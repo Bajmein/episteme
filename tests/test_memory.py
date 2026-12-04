@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+import re
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -14,6 +16,7 @@ from episteme import memory
 from episteme.engine import Engine
 from episteme.errors import EpistemeError
 from episteme.memory import NoteFile
+from episteme.memory.schema import FILES_ENTRY_MAX
 from episteme.vault import today
 
 
@@ -379,3 +382,44 @@ def test_remember_invalid_slug(engine: Engine, slug: str) -> None:
     with pytest.raises(EpistemeError) as err:
         memory.remember(engine, "lesson", "T", "Cuerpo.", slug=slug)
     assert str(err.value).startswith("invalid_argument:")
+
+
+# The files check before it stopped using a regex: the set check must agree with it.
+_OLD_MATCH_ALL = re.compile(r"[*?/.]*[*?][*?/.]*|\.+/?")
+FILES_CASES = [
+    "*", "**", "**/*", "*.*", "?", "?/", "**/", "./*", "/*", ".", "..", "...", "./", "../",
+    ".//", "/", "//", "./.", "*.py", "src/**/*.py", "a", "a/*", ".env", "x?", "",
+]
+
+
+def _refused(entry: str) -> bool:
+    try:
+        memory.check_files([entry])
+    except EpistemeError:
+        return True
+    return False
+
+
+@pytest.mark.parametrize("entry", FILES_CASES)
+def test_check_files_refuses_the_same_entries_as_before(entry: str) -> None:
+    clean = entry.strip().replace("\\", "/").removeprefix("./")
+
+    assert _refused(entry) == bool(_OLD_MATCH_ALL.fullmatch(clean))
+
+
+@pytest.mark.parametrize("entry", ["*" * 200_000 + "x", "./" * 100_000 + "a", "." * 200_000])
+def test_check_files_answers_a_huge_entry_at_once(entry: str) -> None:
+    start = time.perf_counter()
+
+    with pytest.raises(EpistemeError) as err:
+        memory.check_files([entry])
+
+    assert time.perf_counter() - start < 0.5
+    assert err.value.code == "invalid_argument"
+
+
+def test_check_files_takes_an_entry_of_the_maximum_length() -> None:
+    memory.check_files(["src/" + "a" * (FILES_ENTRY_MAX - 4)])
+
+    with pytest.raises(EpistemeError, match=str(FILES_ENTRY_MAX)):
+        memory.check_files(["src/" + "a" * (FILES_ENTRY_MAX - 3)])

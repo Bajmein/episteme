@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ntpath
 import os
 import sys
 from pathlib import Path, PurePosixPath
@@ -396,3 +397,79 @@ def test_resolve_wraps_os_errors(vault: Path, monkeypatch: pytest.MonkeyPatch) -
     with pytest.raises(EpistemeError) as err:
         v.resolve("memory/" + "a" * 300 + ".md")
     assert err.value.code == "invalid_argument" and str(vault) not in str(err.value)
+
+
+WINDOWS_REFUSED = [
+    "memory/CON",
+    "memory/con.md",
+    "memory/Lpt1.txt",
+    "memory/com9 .md",
+    "NUL/x.md",
+    "memory/aux.tar.gz",
+    "memory/a:b.md",
+    "memory/x.md:stream",
+    "memory/x.",
+    "memory/x ",
+]
+WINDOWS_FINE = ["memory/console.md", "memory/com10.md", "memory/nullish/x.md", "memory/a.b.md"]
+
+
+@pytest.mark.parametrize("windows", [False, True])
+@pytest.mark.parametrize("bad", WINDOWS_REFUSED)
+def test_resolve_refuses_names_windows_cannot_hold(
+    vault: Path, monkeypatch: pytest.MonkeyPatch, bad: str, windows: bool
+) -> None:
+    v = Vault(vault)
+    if windows:
+        monkeypatch.setattr(os, "path", ntpath)
+
+    with pytest.raises(EpistemeError) as err:
+        v.resolve(bad)
+
+    assert err.value.code == "invalid_argument"
+
+
+@pytest.mark.parametrize("name", WINDOWS_FINE)
+def test_resolve_accepts_names_close_to_reserved_ones(vault: Path, name: str) -> None:
+    v = Vault(vault)
+
+    assert v.resolve(name) == v.root / name
+
+
+@pytest.mark.parametrize("windows", [False, True])
+@pytest.mark.parametrize(
+    "key", ["a\\\\..\\\\b", "docs/CON", "docs/x:y", "docs/aux.md", "docs/x.", "Lpt3"]
+)
+def test_zone_with_a_name_windows_cannot_hold_stops_startup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, key: str, windows: bool
+) -> None:
+    (tmp_path / "episteme.toml").write_text(f'[zones."{key}"]\nmode = "read-only"\n')
+    if windows:
+        monkeypatch.setattr(os, "path", ntpath)
+
+    with pytest.raises(StartupError):
+        load_config(tmp_path)
+
+
+def test_zone_key_with_backslashes_is_normalised(tmp_path: Path) -> None:
+    (tmp_path / "episteme.toml").write_text('[zones."docs\\\\suite"]\nmode = "read-only"\n')
+
+    assert "docs/suite" in {z.path for z in load_config(tmp_path).zones}
+
+
+@pytest.mark.parametrize("name", ["CON", "nul", "Com1", "lpt9.notes", "aux.md"])
+def test_project_names_and_plan_slugs_refuse_windows_device_names(name: str) -> None:
+    from episteme.memory.schema import _PROJECT_NAME
+    from episteme.plans import SLUG
+
+    assert not _PROJECT_NAME.fullmatch(name)
+    assert not SLUG.fullmatch(name)
+
+
+def test_project_names_refuse_a_final_dot_and_keep_the_usual_ones() -> None:
+    from episteme.memory.schema import _PROJECT_NAME
+    from episteme.plans import SLUG
+
+    assert not _PROJECT_NAME.fullmatch("episteme.")
+    assert all(_PROJECT_NAME.fullmatch(n) for n in ("episteme", "_shared", "console", "com10"))
+    assert all(SLUG.fullmatch(n) for n in ("goofy-plan", "con-plan", "lpt10", "nullable"))

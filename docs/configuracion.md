@@ -89,3 +89,7 @@ agy_wait_seconds = 0     # segundos que el Stop de agy espera mensajes; 0 = no e
 - Lo que no está en ninguna zona es de solo lectura. Si dos zonas se anidan, manda la más específica.
 - Se ignoran `.obsidian/`, `.index/`, `.git/`, toda carpeta que empiece por `.` y los archivos que no son `.md`.
 - Toda ruta se confina al vault: se rechazan `..`, las rutas absolutas y los symlinks que salen (`outside_vault`).
+- **Nombres que Windows no admite.** En todas las plataformas, para que el vault sea el mismo en todas, se rechazan (`invalid_argument`) las rutas con un componente que sea un nombre de dispositivo (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`, en cualquier caja y con o sin extensión: `con.md`), que lleve `:` o que termine en punto o espacio. Lo mismo vale para los nombres de zona de `episteme.toml`, de proyecto (`project`, grupos de `[recall]`) y de slug de `plan`. Una nota que ya existía con uno de esos nombres deja de leerse con `read` y el índice la salta: renómbrala a mano, fuera de episteme (por ejemplo en Obsidian), y episteme la recoge en la siguiente reconstrucción del índice.
+- `~/.episteme` y las carpetas que episteme crea (la bandeja `.index/docs-inbox/`, las copias de `[backup]`) se crean con permisos 0700 en Linux y macOS, y `episteme.toml` nuevo con 0600; lo que ya existe no se cambia.
+- `docs(action="remove")` rechaza una suite que sea un symlink o esté dentro de uno, no solo la carpeta final.
+- Cada entrada de `files` de una memoria admite hasta 512 caracteres.

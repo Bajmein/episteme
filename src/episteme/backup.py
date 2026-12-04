@@ -13,6 +13,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from episteme.perms import make_private_dir
 from episteme.vault import CONFIG_FILE, DOCS, READ_ONLY, Vault
 
 PREFIX = "episteme-"
@@ -91,7 +92,8 @@ def run(vault: Vault, dest: Path, keep: int, now: dt.datetime | None = None) -> 
     members = _members(vault)
     seal = _seal(members + _messages_files(vault))
     dest = Path(dest)
-    dest.mkdir(parents=True, exist_ok=True)
+    if not dest.is_dir():  # an existing destination may be shared: leave its mode alone
+        make_private_dir(dest)
 
     if _unchanged(dest, seal):
         _rotate(dest, keep)

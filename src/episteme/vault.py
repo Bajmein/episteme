@@ -9,7 +9,7 @@ import sys
 import tempfile
 import time
 import tomllib
-from collections.abc import Generator, Iterator
+from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
@@ -26,6 +26,7 @@ from episteme.errors import (
     invalid,
 )
 from episteme.markdown import tokens
+from episteme.names import WINDOWS_NAMES_HINT, is_reserved_windows_name
 from episteme.perms import FILE_MODE, make_private_dir
 
 READ_ONLY = "read-only"
@@ -260,6 +261,14 @@ def _load_recall(data: dict) -> Recall:
     )
 
 
+def _parse_recall(text: str) -> Recall:
+    """``[recall]`` of the episteme.toml ``text``; a bad table is ``invalid_argument``."""
+    try:
+        return _load_recall(tomllib.loads(text))
+    except (StartupError, tomllib.TOMLDecodeError) as exc:
+        raise invalid(f"{exc} Change the groups or fix episteme.toml and try again.") from exc
+
+
 def _names(table: dict, key: str) -> tuple[str, ...]:
     """``[messages] <key>`` as a tuple of non-empty texts, or raise StartupError."""
     value = table.get(key, [])
@@ -341,9 +350,13 @@ def _load_backup(data: dict, root: Path) -> Backup:
 
 def _zone_name(key: str) -> str:
     """Normalise a zone key into a vault-relative path or raise StartupError."""
-    name = key.strip().strip("/")
-    if not name or ".." in PurePosixPath(name).parts or key.startswith("/"):
+    normal = key.strip().replace("\\", "/")
+    name = normal.strip("/")
+    parts = PurePosixPath(name).parts
+    if not name or ".." in parts or normal.startswith("/"):
         raise StartupError(f'zone "{key}" must be a path relative to the vault root.')
+    if any(is_reserved_windows_name(p) for p in parts):
+        raise StartupError(f'zone "{key}" has a name Windows cannot hold. {WINDOWS_NAMES_HINT}')
     return name
 
 
@@ -434,7 +447,17 @@ def _relative_parts(rel: str) -> tuple[str, PurePosixPath]:
         raise EpistemeError(
             OUTSIDE_VAULT, f'"{rel}" leaves the vault. Use a path relative to the vault.'
         )
+    _check_windows_names(rel, pure)
     return rel, pure
+
+
+def _check_windows_names(rel: str, pure: PurePosixPath) -> None:
+    """Refuse a path with a part Windows cannot hold; say how to keep an existing note."""
+    if any(is_reserved_windows_name(p) for p in pure.parts):
+        raise invalid(
+            f'"{rel}" has a name Windows cannot hold. {WINDOWS_NAMES_HINT} '
+            "An existing note: rename it by hand, outside episteme (for example in Obsidian)."
+        )
 
 
 def _real_path(root: Path, rel: str, pure: PurePosixPath) -> Path:
@@ -657,7 +680,8 @@ class Vault:
     def _stage(self, rel: str, text: str) -> tuple[Path, str]:
         """Resolve ``rel`` and write ``text`` to a temporary file beside it."""
         path = self.resolve(rel)
-        path.parent.mkdir(parents=True, exist_ok=True)
+        if not path.parent.is_dir():
+            make_private_dir(path.parent)
         # The parent may have been created through a symlink: check again.
         self.resolve(rel)
         fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-", suffix=".tmp")
@@ -681,19 +705,19 @@ class Vault:
             raise
         return path
 
-    def set_recall_groups(self, groups: list[list[str]]) -> Recall:
-        """Write ``[recall] groups`` to episteme.toml, keeping the rest of the file as it is.
+    def update_recall_groups(self, change: Callable[[Recall], list[list[str]]]) -> Recall:
+        """Write to ``[recall] groups`` of episteme.toml what ``change`` makes of the file's.
 
-        The new text goes through the startup parser before it is written, and the
-        config of this process is updated; other processes see it from their next start.
+        Reading the file, ``change`` and the write all run under ``write_lock``, so a change
+        another process made in between is kept. The rest of the file stays as it is, the new
+        text goes through the startup parser before it is written, and the config of this
+        process is updated; other processes see it from their next start.
         """
         path = self.root / CONFIG_FILE
         with self.write_lock():
-            text = _with_recall_groups(path.read_text(encoding="utf-8"), groups)
-            try:
-                recall = _load_recall(tomllib.loads(text))
-            except StartupError as exc:
-                raise invalid(f"{exc} Change the groups and try again.") from exc
+            text = path.read_text(encoding="utf-8")
+            text = _with_recall_groups(text, change(_parse_recall(text)))
+            recall = _parse_recall(text)
             self._write_config(text)
         self.config = replace(self.config, recall=recall)
         return recall

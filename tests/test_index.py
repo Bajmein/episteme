@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import sys
 import time
 from pathlib import Path
 
@@ -381,3 +382,28 @@ def test_query_terms_are_capped_in_count_and_length() -> None:
     assert query_terms("a " * 5000 + "zorbtail") == [["a"]] * 32
     assert query_terms("x" * 1990 + " tail words") == [["x" * 1990], ["tail"], ["word"]]
     assert query_terms("x" * 1990 + " tail words more") == query_terms("x" * 1990 + " tail word")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
+def test_reindex_skips_a_cached_symlink_repointed_outside_the_vault(
+    vault: Path, tmp_path: Path
+) -> None:
+    folder = vault / "plans"
+    folder.mkdir()
+    (folder / "real.md").write_text("# Inside\n\nplain note\n", encoding="utf-8")
+    link = folder / "link.md"
+    link.symlink_to(folder / "real.md")
+    secret = tmp_path / "outside" / "secret.md"
+    secret.parent.mkdir()
+    secret.write_text("# Secret\n\nzorbleflux outside the vault\n", encoding="utf-8")
+    ix = Index(Vault(vault))
+    ix.refresh()
+    before = os.stat(folder)
+
+    link.unlink()
+    link.symlink_to(secret)
+    os.utime(folder, ns=(before.st_atime_ns, before.st_mtime_ns))
+    ix.refresh()
+
+    rows = ix.conn.execute("select path from notes where search_text like '%zorbleflux%'")
+    assert rows.fetchall() == []

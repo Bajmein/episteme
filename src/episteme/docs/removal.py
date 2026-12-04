@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from episteme.docs.inbox import inbox_dir
@@ -31,15 +31,25 @@ def _trash_target(vault: Vault, zone: Zone) -> Path:
 
 
 def _check_removable(vault: Vault, zone: Zone) -> None:
-    """Refuse a suite that is a symlink or holds another zone: moving it would take that too."""
-    if os.path.islink(vault.root / zone.path):
-        raise invalid(f"{zone.path} is a symlink. Remove the link by hand.")
+    """Refuse a suite that is, or sits under, a symlink, or holds another zone.
+
+    Moving it would take what the link points to, or that other zone, with it.
+    """
+    if _through_symlink(vault, zone.path):
+        raise invalid(f"{zone.path} is a symlink or sits under one. Remove the link by hand.")
+    vault.resolve(zone.path)
     inner = [z.path for z in vault.config.zones if z.path.startswith(zone.path + "/")]
     if inner:
         raise invalid(
             f"{zone.path} holds the zone {', '.join(inner)}. "
             "Move or remove that zone by hand first."
         )
+
+
+def _through_symlink(vault: Vault, rel: str) -> bool:
+    """True if ``rel`` or any folder above it inside the vault is a symlink."""
+    parts = PurePosixPath(rel).parts
+    return any(os.path.islink(vault.root.joinpath(*parts[:n])) for n in range(1, len(parts) + 1))
 
 
 def _move(source: Path, target: Path) -> bool:

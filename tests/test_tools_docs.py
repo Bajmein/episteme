@@ -880,3 +880,18 @@ def test_docs_remove_refuses_a_suite_that_is_a_symlink(
     assert _error(engine, SUITE).startswith("invalid_argument:")
     assert (outside / PAGE).is_file()
     assert f'"{SUITE}"' in (suite / "episteme.toml").read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
+@pytest.mark.parametrize("inside", [True, False])
+def test_docs_remove_refuses_a_suite_under_a_symlinked_folder(
+    suite: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, inside: bool
+) -> None:
+    real = (suite / "elsewhere") if inside else (tmp_path / "outside")
+    (suite / "docs").rename(real)
+    (suite / "docs").symlink_to(real, target_is_directory=True)
+    engine = _engine(suite, monkeypatch)
+
+    assert _error(engine, SUITE).startswith(("invalid_argument:", "outside_vault:"))
+    assert (real / "mise" / PAGE).is_file()
+    assert f'"{SUITE}"' in (suite / "episteme.toml").read_text(encoding="utf-8")

@@ -83,6 +83,49 @@ def test_index_dir_and_activity_db_are_owner_only(tmp_path: Path) -> None:
     assert _mode(act.db_path) == 0o600
 
 
+@posix_only
+def test_default_vault_and_its_config_are_owner_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from episteme import __main__ as main
+
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+
+    vault = Path(main.resolve_vault(None))
+
+    assert vault == tmp_path / ".episteme"
+    assert _mode(vault) == 0o700
+    assert _mode(vault / "episteme.toml") == 0o600
+
+
+@posix_only
+def test_backup_destination_is_owner_only(vault: Path, tmp_path: Path) -> None:
+    dest = tmp_path / "backups" / "episteme"
+
+    backup.run(Vault(vault), dest, keep=3)
+
+    assert _mode(dest) == 0o700
+
+
+@posix_only
+def test_backup_leaves_an_existing_destination_mode_alone(vault: Path, tmp_path: Path) -> None:
+    dest = tmp_path / "shared"
+    dest.mkdir()
+    dest.chmod(0o775)
+
+    backup.run(Vault(vault), dest, keep=3)
+
+    assert _mode(dest) == 0o775
+
+
+@posix_only
+def test_folders_a_write_creates_are_owner_only(vault: Path) -> None:
+    Vault(vault).write_atomic("plans/new/a.md", "x\n")
+
+    assert _mode(vault / "plans") == 0o700
+    assert _mode(vault / "plans" / "new") == 0o700
+
+
 def test_activity_redacts_credentials_in_recorded_arguments(tmp_path: Path) -> None:
     act = Activity(tmp_path)
     try:
