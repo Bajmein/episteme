@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from episteme.memory.secrets import find_secrets
+from episteme.memory.secrets import redact_secrets
 from episteme.perms import make_private_dir, restrict_db
 from episteme.vault import INDEX_DIR
 
@@ -18,6 +18,8 @@ SCHEMA_VERSION = 2
 RETENTION_DAYS = 180
 MAX_PATHS = 30
 MAX_STRING = 200
+MAX_DEPTH = 4  # nesting kept in a logged argument; deeper containers become "[...]"
+MAX_ITEMS = 50  # items kept per logged list or dict
 MAX_WALK_DEPTH = 3
 CONNECT_TIMEOUT_S = 5.0
 BUSY_TIMEOUT_MS = 5000
@@ -39,13 +41,22 @@ create index calls_tool on calls (tool);
 """
 
 
-def _clip(value: Any) -> Any:
+def _clip(value: Any, depth: int = 0) -> Any:
+    """``value`` with credentials redacted, strings cut and containers capped."""
     if isinstance(value, str):
-        found = find_secrets(value)
-        return f"[redacted: {found}]" if found else value[:MAX_STRING]
-    if isinstance(value, (list, tuple)):
-        return [_clip(v) for v in value]
+        return redact_secrets(value)[:MAX_STRING]
+    if isinstance(value, (list, tuple, dict)):
+        return _clip_container(value, depth)
     return value
+
+
+def _clip_container(value: list[Any] | tuple[Any, ...] | dict[Any, Any], depth: int) -> Any:
+    if depth >= MAX_DEPTH:
+        return "[...]"
+    if isinstance(value, dict):
+        items = list(value.items())[:MAX_ITEMS]
+        return {_clip(str(k), depth + 1): _clip(v, depth + 1) for k, v in items}
+    return [_clip(v, depth + 1) for v in value[:MAX_ITEMS]]
 
 
 def _walk(node: Any, depth: int, found: list[str]) -> None:

@@ -53,15 +53,28 @@ def _edit(nf: NoteFile, old: str | None, new: str | None) -> list[str]:
             f"old appears {count} times in {nf.rel}; it must appear exactly once. "
             "Include more surrounding text."
         )
-    nf.body = nf.body.replace(old, new, 1)
+    _set_body(nf, nf.body.replace(old, new, 1))
     return ["body"]
+
+
+def _set_body(nf: NoteFile, body: str) -> None:
+    """Replace the body, refusing one that ends up with a credential the old one lacked.
+
+    The final body is checked, not only the new text: two harmless pieces can join into a key.
+    """
+    if has_new_secrets(body, nf.body):
+        raise invalid(
+            "the edited body would hold a new credential. "
+            "Remove it and say where it is stored instead."
+        )
+    nf.body = body
 
 
 def _append_text(nf: NoteFile, text: str | None, heading: str | None) -> list[str]:
     if not text:
         raise invalid("append needs text.")
     _reject_secrets("text", text)
-    nf.body = _append(nf, text, heading)
+    _set_body(nf, _append(nf, text, heading))
     return ["body"]
 
 

@@ -23,6 +23,7 @@ from episteme.markdown import (
     parse,
     section_end,
 )
+from episteme.memory.secrets import find_secrets
 from episteme.vault import Vault, is_ignored
 
 READ_CAP = 20_000
@@ -250,6 +251,7 @@ class Engine:
         result = self._run_query(query, f, any_mode, limit, facets)
         out = self._build_search_out(query, result, any_mode, kwargs)
         self._add_hints(out, query, f, zones, result.total)
+        _add_search_warnings(out)
         if facets:
             out["facets"] = self.index.facets(
                 query, any_term=result.fallback or any_mode, **kwargs
@@ -336,7 +338,10 @@ class Engine:
         start, end, cap = _read_window(parsed, rel, opts)
         text, truncated, shown_end = _truncate("\n".join(parsed.lines[start:end]), start, end, cap)
         shown = _Shown(text, truncated, f"{start + 1}-{shown_end}" if partial else None)
-        return _read_result(rel, parsed, shown, with_outline=_wants_outline(outline, partial))
+        result = _read_result(rel, parsed, shown, with_outline=_wants_outline(outline, partial))
+        texts = [result.get("content") or "", to_json(result.get("frontmatter") or {})]
+        _add_warnings(result, [(rel, t) for t in texts])
+        return result
 
     def read_many(
         self,
@@ -424,6 +429,23 @@ class Engine:
                 if r["dst_path"] and r["dst_path"] != p
             }
         )
+
+
+def _add_search_warnings(out: dict[str, Any]) -> None:
+    """Flag credentials in the snippets of a search result."""
+    rows = [*out["results"], *out.get("partial", [])]
+    _add_warnings(out, [(r["path"], r.get("snippet") or "") for r in rows])
+
+
+def _add_warnings(out: dict[str, Any], texts: list[tuple[str, str]]) -> None:
+    """Add ``warnings`` ("<credential type> in <path>") when a text holds a credential.
+
+    The text is left as is: the agent asked for it, so it is flagged, not redacted.
+    """
+    found = [(path, find_secrets(text)) for path, text in texts]
+    warnings = list(dict.fromkeys(f"{kind} in {path}" for path, kind in found if kind))
+    if warnings:
+        out["warnings"] = warnings
 
 
 class _QueryResult(NamedTuple):

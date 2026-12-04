@@ -9,11 +9,18 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 - `docs_check.py` (`/episteme-docs:docs`) solo descarga de direcciones públicas: rechaza las de loopback, red local o enlace local, también tras una redirección, y no reenvía la cabecera `Authorization` (la `CONTEXT7_API_KEY`) a otro origen.
 - El hook `python-serena.py` de `/episteme:scaffold` guarda su estado en `~/.cache/claude-python-serena/` (carpeta 0700), con el hash del id de la sesión como nombre, en vez de en la carpeta temporal compartida.
 
+### Añadido
+
+- `read` y `search` añaden `warnings` («`<tipo de credencial> in <ruta>`») cuando lo que devuelven parece una credencial. El texto no se redacta.
+- El filtro de credenciales reconoce más formatos de prefijo fijo: GitLab, PyPI, SendGrid, DigitalOcean, Twilio, Discord, xAI, Linear, OAuth de Google, tokens de app y webhooks de Slack, claves de Stripe de prueba y restringidas, `AccountKey=` de Azure, `Authorization: Basic`, bloques PGP de clave privada y asignaciones con `pwd`, `contraseña`, `clave` o `credential`. En una asignación también cuenta un valor largo sin dígitos con mayúsculas y minúsculas.
+
 ### Cambiado
 
 - Se rechazan, en todas las plataformas, las rutas, proyectos, slugs de plan y zonas de `episteme.toml` con un nombre que Windows no admite: dispositivos (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`, también con extensión: `con.md`), `:` y punto o espacio final. Una nota existente con uno de esos nombres deja de leerse con `read` y el índice la salta: renómbrala a mano, fuera de episteme (por ejemplo en Obsidian). Detalle en [Configuración](../docs/configuracion.md).
 - `~/.episteme`, la bandeja de docs y las copias de `[backup]` se crean con permisos 0700 y `episteme.toml` nuevo con 0600 (Linux y macOS).
 - Las entradas de `files` de una memoria admiten hasta 512 caracteres, y el patrón que casa con todo se detecta sin expresión regular.
+- `revise` comprueba el cuerpo final: rechaza un `edit` o un `append` que deje una credencial nueva en la nota, aunque el texto nuevo solo la complete.
+- El registro de actividad redacta solo la credencial de un argumento (antes lo sustituía entero) y recorre listas y dicts con tope.
 
 ### Corregido
 
