@@ -13,7 +13,7 @@ episteme es un servidor local por stdio, sin red (la única excepción es `/epis
 | Lo que escribe la persona, los hooks de episteme, las **Normas** (memorias de prioridad 5) y las **constraints** | El texto de notas, docs, mensajes entre agentes y estados de sesión; los títulos y ramas de GitHub y las entradas del CHANGELOG que lee `work-state.py` |
 
 - Las Normas y las constraints **no se envuelven**: son órdenes que la persona guardó.
-- El resto lo trata `src/episteme/untrusted.py`: `neutralize` y `hook_text` quitan secuencias de escape, caracteres de control e invisibles (categoría `Cf`, selectores de variación, etiquetas Unicode) y ponen `> ` a una línea que empiece por `episteme ·`, para que no pase por una de las propias. `as_data` pone los cuerpos de varias líneas (estado restaurado, estado del extractor, cuerpo de un mensaje) entre `episteme · dato: …` y `episteme · fin del dato`, con un aviso de que no se sigan órdenes que la persona no dio.
+- El resto lo trata `src/episteme/untrusted.py`: `hook_text` redacta las credenciales (`redact_secrets`) y limpia cada línea con `clean_line` (secuencias de escape, caracteres de control, bidi e invisibles: categoría `Cf`, selectores de variación, etiquetas Unicode); `neutralize` solo antepone `> ` a una línea que empiece por `episteme ·`, para que no pase por una de las propias. `as_data` pone los cuerpos de varias líneas (estado restaurado, estado del extractor, cuerpo de un mensaje) entre `episteme · dato: …` y `episteme · fin del dato`, con un aviso de que no se sigan órdenes que la persona no dio.
 - `INSTRUCTIONS` en `server.py` lo dice al agente: el texto de notas, docs y mensajes es dato; solo mandan la persona, los hooks de episteme, las Normas y las constraints. Un test vigila que las instrucciones, las descripciones y los esquemas de los tools no lleven caracteres invisibles, base64 largo ni marcas `<IMPORTANT>` o `<SYSTEM>`.
 - La urgencia de un mensaje se presenta como marca del remitente, no como verdad.
 
@@ -22,7 +22,7 @@ Detalle de los hooks: [Hooks](hooks.md).
 ## Credenciales
 
 - Al guardar, `remember` y `revise` rechazan texto con credenciales (formatos de prefijo fijo, bloques de clave privada, contraseñas en URL, asignaciones sospechosas). `revise` comprueba el cuerpo final: un `edit` o un `append` no puede dejar una credencial nueva, aunque el texto añadido solo la complete. `session` y `plan` rechazan o redactan.
-- En lo que sale, los hooks redactan (`REDACTED`) las credenciales del texto de notas, estados y mensajes antes de ponerlo en el contexto; el registro de actividad redacta solo la credencial de un argumento.
+- En lo que sale, los hooks redactan las credenciales (`[credencial omitida]`) del texto de notas, estados y mensajes antes de ponerlo en el contexto; el registro de actividad redacta solo la credencial de un argumento.
 - `read` y `search` no redactan: añaden `warnings` (`<tipo> in <ruta>`) cuando lo que devuelven parece una credencial.
 - El filtro es de mejor esfuerzo (ver [Límites aceptados](#límites-aceptados)).
 
@@ -64,14 +64,14 @@ El filtro de `%%` y el de código en línea de las notas, la búsqueda de identi
 
 ## Permisos, nombres y symlinks
 
-- `~/.episteme`, la bandeja `.inbox/` de docs y las copias nuevas de `[backup]` se crean 0700, y un `episteme.toml` nuevo 0600 (Linux y macOS). Un destino de backup que ya existe conserva su modo.
+- `~/.episteme`, la bandeja de docs (`<vault>/.index/docs-inbox/<suite>/`) y las copias nuevas de `[backup]` se crean 0700, y un `episteme.toml` nuevo 0600 (Linux y macOS). Un destino de backup que ya existe conserva su modo.
 - Se rechazan en todas las plataformas los nombres que Windows no admite (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`, también con extensión; `:`; punto o espacio final) en rutas, zonas, proyectos, slugs de plan y proyectos de `recall`. Una nota existente con uno de esos nombres deja de leerse: renómbrala a mano ([Configuración](configuracion.md)).
 - Symlinks en el vault: el índice vuelve a resolver cada nota con las reglas del vault al cargarla, así que un enlace cambiado después de indexar no la saca del vault; `docs(action="remove")` rechaza una suite dentro de un symlink.
 - Mensajes: el `session_id` de Claude se fija con el primer hook y solo cambia con un `SessionStart` con `source="clear"` o `"resume"`; `send` desde un proyecto fuera de `[messages] projects` da `invalid_argument`.
 
 ## `docs_check`
 
-`/episteme-docs:docs` solo descarga de direcciones públicas: resuelve el host antes de cada petición y de cada redirección y rechaza las que no sean globales (loopback, red local, enlace local, metadatos). Si una redirección cambia de origen (esquema, host o puerto), quita la cabecera `Authorization`, así que la `CONTEXT7_API_KEY` no viaja a otro sitio. La bandeja `.inbox/` es 0700. Detalle: [Suites de documentación](documentacion.md).
+`/episteme-docs:docs` solo descarga de direcciones públicas: resuelve el host antes de cada petición y de cada redirección y rechaza las que no sean globales (loopback, red local, enlace local, metadatos). Si una redirección cambia de origen (esquema, host o puerto), quita la cabecera `Authorization`, así que la `CONTEXT7_API_KEY` no viaja a otro sitio. La bandeja (`<vault>/.index/docs-inbox/<suite>/`) es 0700. Detalle: [Suites de documentación](documentacion.md).
 
 ## Permisos de Claude Code que instala el plugin
 
@@ -85,9 +85,9 @@ El filtro de `%%` y el de código en línea de las notas, la búsqueda de identi
 - **El cupo de mensajes se repone a mano.** `MAX_SENDS` (10 envíos desde el último mensaje de la persona) se pone a cero con un `UserPromptSubmit`; quien pueda llamar al tool `context` con ese evento lo repone.
 - **El `session_id` se puede soltar.** Un agente que llame a `SessionStart` con `source="clear"` (o `"resume"`) permite que el siguiente hook fije otro id.
 - **Rebinding de DNS en `docs_check`.** Entre la comprobación de la dirección y la conexión, el DNS puede cambiar. Está anotado en el código.
-- **Permisos amplios de agy y Copilot CLI.** Sus configuraciones ya traen permisos amplios que episteme no controla; los hooks de episteme no los restringen.
-- **`migrate_omega`.** Es un script de la persona, no un tool: escribe memorias a partir de un export de OMEGA con la validación de `remember`, pero no pasa el contenido por un filtro de órdenes. Úsalo solo con un export propio ([Migración de OMEGA](migracion-omega.md)).
-- **`--no-config` ignora también el `uv.toml` del usuario.** Quien configure índice, proxy o TLS solo en su `uv.toml` los pasa por variables de entorno (`UV_INDEX_URL`, `HTTP_PROXY`, `SSL_CERT_FILE`), que sí se respetan.
+- **Los permisos de agy y Copilot CLI son del cliente.** agy no aplica permisos de proyecto: la regla `mcp(episteme/*)` va en su `settings.json` global, que episteme no escribe (la skill corre con `--mode plan`). En Copilot CLI, episteme registra sus tools con `"tools": ["*"]` en `.github/mcp.json`, así que `remember` y `revise` no pasan por una confirmación de episteme. episteme no restringe los permisos de ningún cliente.
+- **`migrate_omega`.** Es el script `scripts/migrate_omega.py`, de la persona, no un tool. Escribe memorias con la validación de `remember`, pero traduce el tipo `constraint` y toma la `priority` de `omega.db` (`TYPE_MAP`, `_priority`): lo migrado puede quedar como constraint o como norma de prioridad 5, que son órdenes sin envolver. Úsalo solo con un export propio y revisa después las `constraint` y las de prioridad 5 ([Migración de OMEGA](migracion-omega.md)).
+- **`--no-config` ignora también el `uv.toml` del usuario.** Quien configure índice, proxy o TLS solo en su `uv.toml` los pasa por variables de entorno (`UV_DEFAULT_INDEX` o la antigua `UV_INDEX_URL`, `HTTP_PROXY`/`HTTPS_PROXY`, `SSL_CERT_FILE`): `--no-config` solo desactiva los archivos de configuración, no las variables de entorno de uv.
 - **El registro fija un tag, no un commit.** `uvx --from git+https://github.com/Bajmein/episteme@<tag>` (`plugin/skills/setup/SKILL.md`) apunta a un tag; lo protege que los tags `v*` son inmutables (no se mueven ni se borran). Con PyPI pasará a `episteme-memory==X.Y.Z`.
 - **El `allow` de `session` y `plan`** deja escribirlos sin confirmación (ver arriba). Lo que guardan vuelve después con `session` (`restore`, `show`) y `search`, como dato.
 - **`digest-allow` como allow acotado.** Es la regla `hooks-auto-allow-decision` de AgentShield: un hook que devuelve `allow` merece revisión, y este lo hace solo para un comando fijo.

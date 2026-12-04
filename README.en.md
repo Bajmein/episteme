@@ -186,7 +186,7 @@ All in Spanish.
 | [Plans](docs/planes.md) | The copy of each plan |
 | [Documentation suites](docs/documentacion.md) | Third-party documentation in the vault |
 | [Hooks](docs/hooks.md) | Configuration and permissions |
-| [Security](docs/seguridad.md) (in Spanish) | What is data and what is an order, defences and accepted limits |
+| [Security](docs/seguridad.md) | What is data and what is an order, defences and accepted limits |
 | [Maintenance](docs/mantencion.md) | Archiving, backup and review |
 | [OMEGA migration](docs/migracion-omega.md) | Bringing over the OMEGA memories |
 | [Development](docs/desarrollo.md) | Tests, lint, CI and release |
