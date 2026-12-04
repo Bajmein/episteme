@@ -18,7 +18,7 @@ from episteme.markdown import (
     tokens,
 )
 from episteme.memory.secrets import _strings_in
-from episteme.names import NOT_RESERVED
+from episteme.names import NOT_RESERVED, WINDOWS_NAMES_HINT
 from episteme.vault import MEMORY
 
 if TYPE_CHECKING:
@@ -165,7 +165,7 @@ def _check_project(fm: dict[str, Any]) -> None:
     if not _PROJECT_NAME.fullmatch(project):
         raise schema_error(
             "project must be 1-64 letters, digits, dots, hyphens or underscores and not start "
-            f"with a dot or hyphen, got {project!r}."
+            f"with a dot or hyphen, got {project!r}. {WINDOWS_NAMES_HINT}"
         )
 
 

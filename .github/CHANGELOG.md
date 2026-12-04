@@ -14,6 +14,7 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 - Los recortes de texto (`clip`, `clip_at_newline`) ya no dejan una unión de ancho cero (ZWJ) al final cuando el corte cae dentro de una secuencia de emojis como `👩‍💻`.
 - La descripción del parámetro `source` del tool `context` (hook SessionStart) nombra también `resume`.
 - El hook de `ExitPlanMode` guarda el plan aunque traiga la marca de un `show` recortado; antes lo descartaba sin aviso.
+- Los errores de nombre de proyecto (`remember`, `plan`) y de slug de plan dicen qué quitar si el nombre es un dispositivo de Windows (`CON`, `NUL`…), como ya lo hacían los de ruta.
 
 ## [0.38.0] - 2026-12-04
 

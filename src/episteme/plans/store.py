@@ -20,7 +20,7 @@ from episteme.errors import NOT_FOUND, EpistemeError, invalid
 from episteme.markdown import clip_with_mark, compose, parse
 from episteme.memory import redact_secrets
 from episteme.memory.schema import _PROJECT_NAME
-from episteme.names import NOT_RESERVED
+from episteme.names import NOT_RESERVED, WINDOWS_NAMES_HINT
 from episteme.vault import PLAN, SESSION, today
 from episteme.worktree import normalized_dir, resolve_project_dir, same_worktree
 
@@ -76,7 +76,7 @@ def folder(engine: Engine, project: str) -> str:
     if not _PROJECT_NAME.fullmatch(project):
         raise invalid(
             f'project "{project}" is not a valid project name. Use 1-64 letters, digits, dots, '
-            "hyphens or underscores, not starting with a dot or hyphen."
+            f"hyphens or underscores, not starting with a dot or hyphen. {WINDOWS_NAMES_HINT}"
         )
     return f"{engine.vault.plan_zone.path}/{project}"
 
@@ -97,7 +97,8 @@ def check_slug(slug: str | None) -> str:
     value = (slug or "").strip()
     if not SLUG.fullmatch(value):
         raise invalid(
-            f'slug "{value}" is not a plan slug. Pass the slug plan(action="show") lists.'
+            f'slug "{value}" is not a plan slug. Pass the slug plan(action="show") lists. '
+            f"{WINDOWS_NAMES_HINT}"
         )
     return value
 

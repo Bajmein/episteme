@@ -132,6 +132,13 @@ async def test_hook_save_keeps_a_plan_with_the_cut_mark_of_show(vault: Path) -> 
     assert (vault / "planes/fabrik/plan-azul.md").is_file()
 
 
+@pytest.mark.parametrize("arguments", [{"slug": "NUL"}, {"project": "CON", "slug": "plan-azul"}])
+async def test_reserved_names_carry_the_windows_hint(vault: Path, arguments: dict) -> None:
+    async with mcp_client(vault) as c:
+        text = await c.error("plan", action="show", **arguments)
+
+    assert text.startswith("invalid_argument:") and "CON, PRN, AUX, NUL" in text
+
 
 async def test_hook_save_answers_nothing_and_keeps_the_copy(vault: Path) -> None:
     async with mcp_client(vault) as c:
