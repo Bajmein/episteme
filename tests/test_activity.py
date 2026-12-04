@@ -124,3 +124,33 @@ async def test_integration_logs_calls(vault: Path) -> None:
     assert [r["ok"] for r in got] == [1, 1, 1, 0]
     assert res["path"] in json.loads(got[1]["paths"])
     assert "x" * 50 not in got[2]["args"]
+
+
+def test_args_redact_only_the_credential_and_cap_nested_values(tmp_path: Path) -> None:
+    token = "ghp_" + "a" * 36
+    nested: object = "fondo"
+    for _ in range(10):
+        nested = {"k": nested}
+    act = Activity(tmp_path)
+    try:
+        act.record(
+            "search",
+            {
+                "query": f"busca {token} aquí",
+                "tags": {"uno": [token, "ok"], "dos": nested},
+                "notes": list(range(500)),
+            },
+            "",
+            1,
+            True,
+        )
+    finally:
+        act.close()
+
+    raw = rows(act.db_path)[0]["args"]
+    args = json.loads(raw)
+    assert token not in raw
+    assert args["query"] == "busca [credencial omitida] aquí"
+    assert args["tags"]["uno"] == ["[credencial omitida]", "ok"]
+    assert "fondo" not in raw and "[...]" in raw
+    assert len(args["notes"]) == 50

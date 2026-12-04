@@ -145,7 +145,7 @@ def test_activity_redacts_credentials_in_recorded_arguments(tmp_path: Path) -> N
     finally:
         conn.close()
     assert FAKE_TOKEN not in dump
-    assert "[redacted: GitHub token]" in dump
+    assert "[credencial omitida]" in dump
     assert '"ok"' in dump
 
 

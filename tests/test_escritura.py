@@ -352,3 +352,36 @@ async def test_remember_accepts_valid_project(vault: Path, project: str) -> None
     async with mcp_client(vault) as c:
         out = await c.ok("remember", type="lesson", title="Algo", body="Texto.", project=project)
         assert out["created"] is True
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [(" fin.", "b" * 18 + "."), (" corte ", "")],
+    ids=["joins-new-text", "removes-the-gap"],
+)
+@pytest.mark.anyio
+async def test_revise_edit_rejects_a_credential_when_the_final_body_assembles_one(
+    vault: Path, old: str, new: str
+) -> None:
+    body = "Texto ghp_" + "a" * 18 + " fin. Otro ghp_" + "d" * 18 + " corte " + "c" * 18 + "."
+    async with mcp_client(vault) as c:
+        made = await c.ok("remember", type="lesson", title="Nota por trozos", body=body)
+
+        err = await c.error("revise", note=made["path"], action="edit", old=old, new=new)
+
+        assert err.startswith("invalid_argument:") and "new credential" in err
+        assert "ghp_" not in err
+
+
+@pytest.mark.anyio
+async def test_revise_append_rejects_a_credential_when_the_final_body_assembles_one(
+    vault: Path,
+) -> None:
+    async with mcp_client(vault) as c:
+        made = await c.ok("remember", type="lesson", title="Nota partida", body="Texto.")
+        path = made["path"]
+        await c.ok("revise", note=path, action="append", text="password")
+
+        err = await c.error("revise", note=path, action="append", text="=Hunter2Hunter2")
+
+        assert "credential" in err

@@ -120,6 +120,8 @@ def _register_search(server: MCPServer, engine: Engine) -> None:
         with read(path, lines=...). With no results, "hints" says which filter matches nothing.
         priority_min, valid and linked_to also filter (they can replace the query).
         facets=true adds "facets": counts by zone, project, type, status and tags.
+        When a snippet holds what looks like a credential, "warnings" lists
+        "<credential type> in <path>"; the snippet is not redacted.
         """
         filters = SearchFilters(
             path, type, tags, project, status, zone, priority_min, valid, linked_to
@@ -224,6 +226,8 @@ def _register_read(server: MCPServer, engine: Engine) -> None:
         With links ("out", "in" or "both", plus depth 1-3), adds "links": {"path", "outgoing",
         "backlinks", "reachable" (depth > 1)}; with content=false that is frontmatter, outline
         and links without the body.
+        When the content or frontmatter returned holds what looks like a credential, the note
+        object adds "warnings": ["<credential type> in <path>"]; the text is not redacted.
         """
         with engine.session():
             _check_read_args(note, notes, links, depth)
