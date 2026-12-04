@@ -4,6 +4,8 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+## [0.37.0] - 2026-12-04
+
 ### Añadido
 
 - Skill `/episteme:convenciones`: formato de los commits (Conventional Commits), del cuerpo de un PR y de los issues de error y propuesta, para cualquier proyecto, en Claude Code y agy. Reemplaza a las plantillas de `.github/` (#173).
@@ -635,7 +637,8 @@ Sin tag propio: salió dentro de `v0.3.3`.
 - Tools `search`, `read` y `links`; `remember` y `revise` con validación del esquema; `review` y `context`; los tools para hooks.
 - `scripts/migrate_omega.py` para migrar un export de OMEGA.
 
-[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.36.0...HEAD
+[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.37.0...HEAD
+[0.37.0]: https://github.com/Bajmein/episteme/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/Bajmein/episteme/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/Bajmein/episteme/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/Bajmein/episteme/compare/v0.33.0...v0.34.0

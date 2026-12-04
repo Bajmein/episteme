@@ -2,7 +2,7 @@
 
 ![episteme: Agentic Memory & Knowledge Vault. Persistent Knowledge Engine for AI Workflows.](static/banner-episteme.jpg)
 
-<a href="https://github.com/Bajmein/episteme/tags"><img alt="Version" src="https://img.shields.io/badge/version-v0.36.0-8B5CF6?style=for-the-badge"></a>
+<a href="https://github.com/Bajmein/episteme/tags"><img alt="Version" src="https://img.shields.io/badge/version-v0.37.0-8B5CF6?style=for-the-badge"></a>
 <a href="https://www.python.org/"><img alt="Python" src="https://img.shields.io/badge/python-3.14+-3670A0?style=for-the-badge&logo=python&logoColor=ffdd54"></a>
 <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-yellow?style=for-the-badge"></a>
 <a href="https://github.com/Bajmein/episteme/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Bajmein/episteme/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI"></a>
@@ -37,7 +37,7 @@ An AI agent is like a brilliant colleague who arrives every morning remembering 
 **Your notes are your own Markdown files and never leave your machine** (open them with [Obsidian](https://obsidian.md/) or any editor). It only uses the network to install and with `/episteme-docs:docs`, if you use it.
 
 > [!NOTE]
-> **Current version: v0.36.0.** Works on Linux, macOS and Windows. What is new, in the [CHANGELOG](.github/CHANGELOG.md) (in Spanish).
+> **Current version: v0.37.0.** Works on Linux, macOS and Windows. What is new, in the [CHANGELOG](.github/CHANGELOG.md) (in Spanish).
 
 ### How it works
 
@@ -98,7 +98,7 @@ A `.mcp.json` file at the project root registers the server, on Linux, macOS and
     "episteme": {
       "type": "stdio",
       "command": "uvx",
-      "args": ["--from", "git+https://github.com/Bajmein/episteme@v0.36.0", "episteme", "--project", "<project>"]
+      "args": ["--from", "git+https://github.com/Bajmein/episteme@v0.37.0", "episteme", "--project", "<project>"]
     }
   }
 }
