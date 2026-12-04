@@ -5,7 +5,11 @@ from __future__ import annotations
 import datetime as dt
 import unicodedata
 
+import pytest
+
 from episteme.markdown import (
+    clip,
+    clip_at_newline,
     dump_frontmatter,
     first_sentence,
     fold_with_map,
@@ -203,3 +207,18 @@ def test_frontmatter_over_the_cap_is_flagged_invalid() -> None:
 
     assert not note.fm_valid
     assert note.fm_error and "64 KB" in note.fm_error
+
+
+@pytest.mark.parametrize(
+    ("func", "text", "limit", "expected"),
+    [
+        (clip, "👩‍💻x", 3, "👩…"),
+        (clip_at_newline, "👩‍💻x", 2, "👩"),
+        (clip, "🏳️‍🌈x", 4, "🏳️…"),
+        (clip, "👩‍💻xyz", 5, "👩‍💻x…"),
+        (clip, "hello world", 6, "hello…"),
+        (clip_at_newline, "ab\ncd", 4, "ab"),
+    ],
+)
+def test_clip_drops_a_dangling_zwj_after_cutting(func, text, limit, expected) -> None:
+    assert func(text, limit) == expected

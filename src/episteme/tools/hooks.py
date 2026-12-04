@@ -53,7 +53,7 @@ _BudgetArg = Annotated[
 ]
 _SourceArg = Annotated[
     str | None,
-    Field(description="Only for the SessionStart hook: ${source} (compact or clear)."),
+    Field(description="Only for the SessionStart hook: ${source} (compact, clear or resume)."),
 ]
 _WelcomeDirArg = Annotated[
     str | None,
