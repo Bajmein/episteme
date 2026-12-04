@@ -565,7 +565,7 @@ def _drop_dangling_joiner(s: str) -> str:
     Variation selectors stay: one at the end follows its base emoji or the joiner
     just dropped, so it is never orphaned.
     """
-    return s.rstrip("‍")
+    return s.rstrip("\u200d")
 
 
 def clip(text: str, limit: int) -> str:
