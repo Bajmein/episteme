@@ -64,7 +64,7 @@ episteme es un programa pequeño que corre en tu máquina y es la única puerta 
 
 ## Instalación
 
-**Necesitas** [uv](https://docs.astral.sh/uv/) y git. uv consigue Python si falta.
+**Necesitas** [uv](https://docs.astral.sh/uv/). uv consigue Python si falta. Git solo hace falta para instalar desde GitHub en vez de PyPI.
 
 ### Opción A · Con la skill (recomendada)
 
@@ -82,12 +82,12 @@ Después, en cada proyecto:
 3. Aprueba los cambios: registra el servidor, configura hooks y permisos, y añade la regla al `CLAUDE.md`.
 
 > [!TIP]
-> `claude mcp list` debe mostrar `episteme` conectado. La primera vez tarda, porque se descarga. Para actualizar, cambia el tag en el `.mcp.json` del proyecto.
+> `claude mcp list` debe mostrar `episteme` conectado. La primera vez tarda, porque se descarga. Para actualizar, cambia la versión `==X.Y.Z` en el `.mcp.json` del proyecto o corre `uv tool upgrade episteme-memory`.
 
 <details>
 <summary><b>Opción B · A mano (sin la skill)</b></summary>
 
-Un archivo `.mcp.json` en la raíz del proyecto registra el servidor, en Linux, macOS y Windows. Cambia `<proyecto>` por el nombre del tuyo.
+Primero instala el comando con `uv tool install episteme-memory` (el paquete de PyPI se llama `episteme-memory`; el comando es `episteme`). Después, un archivo `.mcp.json` en la raíz del proyecto registra el servidor, en Linux, macOS y Windows. Cambia `<proyecto>` por el nombre del tuyo. Otras vías (pipx, GitHub, pip) están en [docs/instalacion.md](https://github.com/Bajmein/episteme/blob/main/docs/instalacion.md).
 
 ```json
 {
@@ -95,7 +95,7 @@ Un archivo `.mcp.json` en la raíz del proyecto registra el servidor, en Linux, 
     "episteme": {
       "type": "stdio",
       "command": "uvx",
-      "args": ["--from", "git+https://github.com/Bajmein/episteme@v0.39.0", "episteme", "--project", "<proyecto>"]
+      "args": ["--from", "episteme-memory==0.39.0", "episteme", "--project", "<proyecto>"]
     }
   }
 }

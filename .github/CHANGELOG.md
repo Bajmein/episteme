@@ -4,6 +4,15 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+### Añadido
+
+- episteme se publica en PyPI como `episteme-memory` (el comando sigue siendo `episteme`), con `release.yml` (trusted publishing) al subir un tag `v*`.
+
+### Cambiado
+
+- La instalación y el registro van primero por PyPI (uv, pipx, GitHub y pip al final), en la documentación, las skills y la regla. El registro fija `episteme-memory==X.Y.Z` en vez de un tag, y `/episteme:setup` fija la última versión de PyPI.
+- La distribución se llama `episteme-memory`: quien instaló desde GitHub con `uv tool install` reinstala con el nombre nuevo.
+
 ## [0.39.0] - 2026-12-04
 
 ### Cambiado

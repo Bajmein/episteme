@@ -13,7 +13,7 @@ En Copilot CLI hay hooks de bienvenida (`sessionStart`) y de contexto por mensaj
 
 1. **Precondiciones.**
    - `copilot --version` responde. Si no, dilo y detente: no lo instales sin permiso.
-   - El proyecto ya está conectado con `/episteme:setup`: el `.mcp.json` de la raíz trae la entrada `episteme` (proyectos conectados antes en scope local: `claude mcp get episteme`). Si no, pide correr `/episteme:setup` primero y detente. Anota su `command` y sus `args` tal cual, también `--directory` si lo lleva: Copilot lanza el servidor con esos `args`. No los inventes ni cambies el tag.
+   - El proyecto ya está conectado con `/episteme:setup`: el `.mcp.json` de la raíz trae la entrada `episteme` (proyectos conectados antes en scope local: `claude mcp get episteme`). Si no, pide correr `/episteme:setup` primero y detente. Anota su `command` y sus `args` tal cual, también `--directory` si lo lleva: Copilot lanza el servidor con esos `args`. No los inventes ni cambies la versión.
 2. **MCP del proyecto.** Copilot lee `.mcp.json` **o** `.github/mcp.json` de la raíz, nunca los dos: si la raíz tiene `.mcp.json`, ignora `.github/mcp.json` (`copilot help mcp`). Copilot solo carga la config de workspace si la carpeta es de confianza.
    - Escribe siempre `<proyecto>/.github/mcp.json`. Si existe, léelo y fusiona: conserva los demás servidores y reemplaza solo `episteme`.
 

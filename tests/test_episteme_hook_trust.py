@@ -49,6 +49,7 @@ TRUSTED = [
     ("episteme", ["--project", "demo"]),
     (_abs("/opt/bin/episteme"), ["--project", "demo", "--vault", _abs("/srv/vault")]),
     ("uvx", ["--from", TAG, "episteme", "--project", "demo"]),
+    ("uvx", ["--from", "episteme-memory==1.0.0", "episteme", "--project", "demo"]),
     (
         _abs("/usr/bin/uv"),
         ["run", "--directory", _abs("/src/episteme"), "episteme", "--project=demo"],

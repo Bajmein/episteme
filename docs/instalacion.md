@@ -2,13 +2,13 @@
 
 [← Volver al README](../README.md)
 
-Se distribuye con `uvx` desde un tag de GitHub. El repo es público y se instala por HTTPS, sin credenciales. `episteme` en PyPI es otro proyecto: instala siempre con `--from git+https://…`. Requiere [uv](https://docs.astral.sh/uv/) y git; uv consigue Python 3.14 o superior si falta (el servidor comprueba al arrancar que SQLite tiene FTS5).
+Se distribuye en PyPI como `episteme-memory` (el comando sigue siendo `episteme`). Orden de preferencia: 1. `uv tool install episteme-memory` (o `uvx`), 2. `pipx install episteme-memory`, 3. desde GitHub (ver más abajo), 4. `pip install episteme-memory`, solo si no hay uv ni pipx. Basta [uv](https://docs.astral.sh/uv/); git solo hace falta para la vía GitHub. uv consigue Python 3.14 o superior si falta (el servidor comprueba al arrancar que SQLite tiene FTS5).
 
 Lo más corto es instalar el plugin (ver [El plugin](#el-plugin)) y correr `/episteme:setup` en cada proyecto: registra el servidor, fusiona permisos y hooks en `.claude/settings.json` y añade la regla al `CLAUDE.md`. A mano, son estos pasos.
 
 ## Linux y macOS
 
-El servidor se registra en un `.mcp.json` en la raíz del proyecto, excluido de git (`.git/info/exclude`) y aprobado con `"enabledMcpjsonServers": ["episteme"]` en `.claude/settings.local.json`. Un solo archivo sirve a todas las cuentas de Claude Code de la máquina y a Copilot CLI. Por HTTPS, que no pide credenciales:
+El servidor se registra en un `.mcp.json` en la raíz del proyecto, excluido de git (`.git/info/exclude`) y aprobado con `"enabledMcpjsonServers": ["episteme"]` en `.claude/settings.local.json`. Un solo archivo sirve a todas las cuentas de Claude Code de la máquina y a Copilot CLI. Fijando la versión de PyPI:
 
 ```json
 {
@@ -16,23 +16,23 @@ El servidor se registra en un `.mcp.json` en la raíz del proyecto, excluido de 
     "episteme": {
       "type": "stdio",
       "command": "uvx",
-      "args": ["--from", "git+https://github.com/Bajmein/episteme@v0.39.0", "episteme", "--project", "fabrik"]
+      "args": ["--from", "episteme-memory==0.39.0", "episteme", "--project", "fabrik"]
     }
   }
 }
 ```
 
-Si tienes el binario `episteme` en el PATH (`uv tool install`), pon en `command` su ruta absoluta (`command -v episteme`) y en `args` solo `["--project", "fabrik"]`: la ruta va completa porque agy, que copia esta entrada, no expande variables. Los hooks de agy y Copilot solo arrancan el servidor de un proyecto si su registro pasa la lista de [Qué acepta el hook de un proyecto](hooks.md#qué-acepta-el-hook-de-un-proyecto): `--from` solo del repo de episteme o de `episteme-memory`, `--directory` y `--vault` fuera del proyecto, y `uv run` siempre con `--directory`. Un registro propio entra con `EPISTEME_HOOK_COMMANDS`. Una cuenta que no aceptó la confianza de la carpeta ve `episteme` como «⏸ Pending approval» en `/mcp` hasta aceptarla.
+Si tienes el binario `episteme` en el PATH (`uv tool install episteme-memory`; con pipx, `pipx install episteme-memory`), pon en `command` su ruta absoluta (`command -v episteme`) y en `args` solo `["--project", "fabrik"]`: la ruta va completa porque agy, que copia esta entrada, no expande variables. Los hooks de agy y Copilot solo arrancan el servidor de un proyecto si su registro pasa la lista de [Qué acepta el hook de un proyecto](hooks.md#qué-acepta-el-hook-de-un-proyecto): `--from` solo del repo de episteme o de `episteme-memory`, `--directory` y `--vault` fuera del proyecto, y `uv run` siempre con `--directory`. Un registro propio entra con `EPISTEME_HOOK_COMMANDS`. Una cuenta que no aceptó la confianza de la carpeta ve `episteme` como «⏸ Pending approval» en `/mcp` hasta aceptarla.
 
 Si el proyecto estaba registrado en scope local (`claude mcp get episteme` dice «Local config»), quita ese registro en cada cuenta (`claude mcp remove --scope local episteme`, con un respaldo del `.claude.json` antes): el scope local tiene prioridad sobre el `.mcp.json` y lo taparía.
 
-Quien ya use SSH con GitHub puede usar `git+ssh://git@github.com/Bajmein/episteme@v0.39.0` en su lugar. Sin `--vault` usa el vault global `~/.episteme` y lo crea, con un `episteme.toml` mínimo (zona `memory`), si no existe.
+Alternativa desde GitHub (repo público, sin credenciales por HTTPS): `uv tool install git+https://github.com/Bajmein/episteme@<tag>`, o `git+ssh://git@github.com/Bajmein/episteme@<tag>` si ya usas SSH con GitHub; el paquete se llama `episteme-memory`. En `.mcp.json`, `"args": ["--from", "git+https://github.com/Bajmein/episteme@<tag>", "episteme", "--project", "fabrik"]`: con `uvx --from <origen>`, lo que sigue al origen es el ejecutable (`episteme`). Sin `--vault` usa el vault global `~/.episteme` y lo crea, con un `episteme.toml` mínimo (zona `memory`), si no existe.
 
-Actualizar es cambiar el tag en `args` del `.mcp.json` (con el binario, reinstalarlo con el tag nuevo). Para desarrollo, una entrada aparte `episteme-dev` en el mismo `.mcp.json` (y en `enabledMcpjsonServers`) que no fija versión: `"command": "uv", "args": ["run", "--directory", "<ruta del clone>", "episteme", "--project", "fabrik"]`.
+Actualizar es cambiar la versión `==X.Y.Z` en `args` del `.mcp.json` (con el binario, `uv tool upgrade episteme-memory`). Para desarrollo, una entrada aparte `episteme-dev` en el mismo `.mcp.json` (y en `enabledMcpjsonServers`) que no fija versión: `"command": "uv", "args": ["run", "--directory", "<ruta del clone>", "episteme", "--project", "fabrik"]`.
 
 ## Windows
 
-Requiere [Git for Windows](https://git-scm.com/download/win) (Claude Code ya lo pide) y uv:
+Requiere [uv](https://docs.astral.sh/uv/); [Git for Windows](https://git-scm.com/download/win) solo para la vía GitHub (Claude Code ya lo pide):
 
 ```powershell
 winget install --id=astral-sh.uv -e
@@ -42,7 +42,7 @@ Se instala por HTTPS, sin iniciar sesión en GitHub, con el mismo `.mcp.json` de
 
 ## Después de registrar
 
-1. `claude mcp list` (o `/mcp` dentro de Claude Code) muestra `episteme` conectado. La primera vez tarda: uv descarga el repo y las dependencias. Una sesión abierta antes del registro no ve los tools (ni sus subagentes) hasta reiniciar Claude Code.
+1. `claude mcp list` (o `/mcp` dentro de Claude Code) muestra `episteme` conectado. La primera vez tarda: uv descarga el paquete y las dependencias. Una sesión abierta antes del registro no ve los tools (ni sus subagentes) hasta reiniciar Claude Code.
 2. Copia el bloque de [Hooks](hooks.md) y los permisos recomendados en `.claude/settings.local.json` del proyecto, o en `.claude/settings.json` si todo el equipo tiene episteme registrado (con el servidor en un `.mcp.json` sin versionar, a quien no lo tenga le fallarían los hooks). En modo auto, Claude Code no deja que el agente edite estos archivos: lo hace la persona.
 3. Añade al `CLAUDE.md` del proyecto: «Vault `episteme`: solo los tools de episteme; ni CLI, ni Bash, ni Read/Edit/Write sobre el vault. Si los tools `mcp__episteme__*` salen como diferidos, cárgalos con ToolSearch (`select:mcp__episteme__context,mcp__episteme__search,mcp__episteme__read,mcp__episteme__remember,mcp__episteme__revise`) antes de usarlos; si no aparecen ni diferidos, dilo antes de seguir.»
 
@@ -76,7 +76,7 @@ Los mismos comandos sirven en PowerShell. Después, reinicia Claude Code.
 | [`/episteme:copilot`](../plugin/skills/copilot/SKILL.md) | La persona | Activa Copilot CLI con episteme en el proyecto: MCP, hooks y regla (ver «Copilot CLI (opcional)») |
 | [`/episteme:convenciones`](../plugin/skills/convenciones/SKILL.md) | Claude, al hacer un commit o abrir un PR o un issue; o la persona | Formato de commits (Conventional Commits), del cuerpo de un PR y de los issues de error y propuesta. El `CONTRIBUTING.md` o el `CLAUDE.md` del proyecto mandan sobre ella |
 
-El plugin sigue a la versión del release y el servidor al tag fijado en cada proyecto: si actualizas uno, actualiza el otro (ver «Actualizar episteme» en `/episteme:setup`). Al pasar de una versión anterior a 0.20.0, vuelve a correr `/episteme:setup` en cada proyecto: los hooks llaman ahora a `context` con `mode`, y la skill quita del `allow` los tools que ya no existen (`surface`, `constraints`, `links` y `docs_status`). Al pasar de una versión anterior a 0.24.0, vuelve a correrlo para añadir el hook `Stop`: el recall del mensaje siguiente usa lo que nombró el agente en su respuesta.
+El plugin sigue a la versión del release y el servidor a la versión fijada en cada proyecto: si actualizas uno, actualiza el otro (ver «Actualizar episteme» en `/episteme:setup`). Al pasar de una versión anterior a 0.20.0, vuelve a correr `/episteme:setup` en cada proyecto: los hooks llaman ahora a `context` con `mode`, y la skill quita del `allow` los tools que ya no existen (`surface`, `constraints`, `links` y `docs_status`). Al pasar de una versión anterior a 0.24.0, vuelve a correrlo para añadir el hook `Stop`: el recall del mensaje siguiente usa lo que nombró el agente en su respuesta.
 
 Al abrir una sesión, el plugin avisa en verde si hay una versión nueva (`episteme vA.B.C disponible (tienes vX.Y.Z): …`); agy y Copilot CLI avisan igual con su copia del hook. Al verlo, actualiza el servidor y el plugin como en «Actualizar episteme». Si actualizas de otra forma (por ejemplo, con una tarea de mise), pon el comando en la variable de entorno `EPISTEME_UPDATE_HINT` y el aviso lo mostrará en vez de la pista por defecto. Detalle en [Aviso de versión nueva](hooks.md#aviso-de-versión-nueva).
 
