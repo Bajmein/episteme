@@ -1,5 +1,5 @@
 {
-  "description": "Avisa al abrir sesión si hay una versión nueva de episteme, da a Claude el estado del trabajo en git y GitHub al empezar, retomar, tras /clear y tras /compact,despierta a Claude tras /compact o /clear para que lance el extractor sin esperar al siguiente mensaje, espera mensajes de otros agentes al quedar ocioso (solo con [messages] activo) y aprueba el comando exacto del script del extractor.",
+  "description": "Avisa al abrir sesión si hay una versión nueva de episteme, da a Claude el estado del trabajo en git y GitHub al empezar, retomar, tras /clear y tras /compact, despierta a Claude tras /compact o /clear para que lance el extractor sin esperar al siguiente mensaje, espera mensajes de otros agentes al quedar ocioso (solo con [messages] activo) y aprueba el comando exacto del script del extractor.",
   "hooks": {
     "SessionStart": [
       {
