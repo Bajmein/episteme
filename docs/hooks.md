@@ -130,6 +130,8 @@ En Claude Code, el plugin registra en su `hooks.json` un hook `SessionStart` (ma
 - las entradas de «Sin publicar» (o «Unreleased») de `.github/CHANGELOG.md` (si no existe, el de la raíz), hasta 6;
 - con `gh` instalado, los PR y los issues abiertos (6 s para las dos consultas).
 
+Con `--no-config` uv no lee ningún `uv.toml`, tampoco el del usuario: quien configure índice, proxy o TLS solo en su `uv.toml` tiene que pasarlo por variables de entorno (`UV_INDEX_URL`, `HTTP_PROXY`, `SSL_CERT_FILE`), que sí se respetan.
+
 git y gh comparten un presupuesto de 10 s desde que arranca el hook: lo que no termine a tiempo se queda fuera. No lleva `systemMessage`: la persona no ve nada. Cada línea es opcional: si su comando falla, no sale. Fuera de un repo git, o ante cualquier fallo, responde `{}`. Antes lo daba el módulo local `session-brief` de `/episteme:scaffold`, que ahora solo trae el mapa de módulos y el índice de reglas.
 
 ## Aviso de versión nueva
@@ -160,7 +162,7 @@ Al abrir una sesión, `plugin/hooks/episteme-hook.py` compara la versión instal
 Se dispara de dos formas:
 
 - **Al abrir Claude Code** (`SessionStart` `startup`): `episteme-hook.py --client claude` lo corre sobre el proyecto abierto, solo archivos. Si cambió algo, lo dice en la misma línea verde del aviso de versión (`episteme puso al día N archivos de este proyecto: …`). Un fallo va a stderr y no cambia nada más.
-- **A mano o desde un actualizador**: `uv run --script <plugin>/hooks/episteme-sync.py --root <carpeta> [--root …] --global` recorre las carpetas (7 niveles, sin enlaces simbólicos, `node_modules`, `.git` ni `.venv`) y, con `--global`, reinstala el plugin de agy (`agy plugin install`) si su versión no es la del plugin y corre `copilot plugin update episteme@episteme` si Copilot lo tiene. `--project <dir>` pone al día uno solo y `--check` dice qué cambiaría sin escribir. Sale siempre con 0: un proyecto roto no frena a los demás.
+- **A mano o desde un actualizador**: `uv run --no-config --script <plugin>/hooks/episteme-sync.py --root <carpeta> [--root …] --global` recorre las carpetas (7 niveles, sin enlaces simbólicos, `node_modules`, `.git` ni `.venv`) y, con `--global`, reinstala el plugin de agy (`agy plugin install`) si su versión no es la del plugin y corre `copilot plugin update episteme@episteme` si Copilot lo tiene. `--project <dir>` pone al día uno solo y `--check` dice qué cambiaría sin escribir. Sale siempre con 0: un proyecto roto no frena a los demás.
 
 La versión del servidor no la toca: un registro con `uvx …@vX.Y.Z` se cambia como en «Actualizar episteme» de `/episteme:setup`.
 
