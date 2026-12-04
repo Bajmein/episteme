@@ -123,7 +123,7 @@ El recall del `UserPromptSubmit` se salta los mensajes que genera Claude Code y 
 
 ## Estado del trabajo
 
-En Claude Code, el plugin registra en su `hooks.json` un hook `SessionStart` (matcher `startup|resume|clear|compact`, `timeout` de 15 s) que corre `plugin/hooks/work-state.py` con `uv run --no-project --python '>=3.14' python -I`. Solo usa la biblioteca estándar y no arranca el servidor. Lee `cwd` de la entrada del hook y le da al modelo, como `additionalContext` que empieza por `episteme · estado del trabajo`:
+En Claude Code, el plugin registra en su `hooks.json` un hook `SessionStart` (matcher `startup|resume|clear|compact`, `timeout` de 15 s) que corre `plugin/hooks/work-state.py` con `uv run --no-config --no-project --python '>=3.14' python -I`. Solo usa la biblioteca estándar y no arranca el servidor. Lee `cwd` de la entrada del hook y le da al modelo, como `additionalContext` que empieza por `episteme · estado del trabajo`:
 
 - la rama actual, si está al día con su remoto y cuántos archivos tienen cambios sin commit;
 - las ramas locales sin mezclar en `main`, los otros worktrees y el último tag;

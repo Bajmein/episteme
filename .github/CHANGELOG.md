@@ -17,6 +17,9 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ### Cambiado
 
+- La orden de extracción solo se da para un transcript bajo `~/.claude*/projects/` o `$CLAUDE_CONFIG_DIR/projects/` (absoluto, sin `..`, sin componentes que empiecen por `-` bajo la carpeta del proyecto), también el que sale del frontmatter del estado; `estado=` solo nombra un estado del proyecto actual. `digest-allow.py` exige la misma raíz y `extract-wake.py` pide actuar solo con la orden del contexto de `SessionStart` de episteme.
+- Los `uv run` de los hooks del plugin (también los de agy y Copilot CLI) y los del extractor y `/episteme-docs:docs` llevan `--no-config`: uv no lee el `uv.toml` de la carpeta actual, que puede ser de un repo ajeno.
+
 - Se rechazan, en todas las plataformas, las rutas, proyectos, slugs de plan y zonas de `episteme.toml` con un nombre que Windows no admite: dispositivos (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`, también con extensión: `con.md`), `:` y punto o espacio final. Una nota existente con uno de esos nombres deja de leerse con `read` y el índice la salta: renómbrala a mano, fuera de episteme (por ejemplo en Obsidian). Detalle en [Configuración](../docs/configuracion.md).
 - `~/.episteme`, la bandeja de docs y las copias de `[backup]` se crean con permisos 0700 y `episteme.toml` nuevo con 0600 (Linux y macOS).
 - Las entradas de `files` de una memoria admiten hasta 512 caracteres, y el patrón que casa con todo se detecta sin expresión regular.

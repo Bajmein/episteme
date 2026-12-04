@@ -63,6 +63,7 @@ def test_wakes_after_clear_when_the_restore_hook_is_set(tmp_path: Path, where: s
 
     assert done.returncode == 2
     assert "despertar tras /clear" in done.stderr and "episteme:extractor" in done.stderr
+    assert "SessionStart de episteme" in done.stderr
 
 
 def test_wakes_after_compact_when_the_restore_hook_is_set(tmp_path: Path) -> None:

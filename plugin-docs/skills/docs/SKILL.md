@@ -15,7 +15,7 @@ Herramientas: los tools de episteme son diferidos. Cárgalos antes de empezar: `
 El script se corre siempre así (biblioteca estándar, sin dependencias):
 
 ```bash
-uv run --no-project --python '>=3.14' python -I ${CLAUDE_SKILL_DIR}/scripts/docs_check.py <comando> …
+uv run --no-config --no-project --python '>=3.14' python -I ${CLAUDE_SKILL_DIR}/scripts/docs_check.py <comando> …
 ```
 
 Los archivos de trabajo van en el scratchpad de la sesión: `<scratchpad>/docs-<suite>/`.

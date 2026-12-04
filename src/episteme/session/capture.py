@@ -7,6 +7,7 @@ in the process, the transcript that a ``/clear`` closed. Neither reads the trans
 
 from __future__ import annotations
 
+import os
 import re
 from typing import TYPE_CHECKING, Any
 
@@ -243,6 +244,48 @@ def _is_safe_path(raw: str) -> bool:
     return fits and _UNSAFE_PATH.search(raw) is None
 
 
+def _transcript_roots() -> list[str]:
+    """The ``projects`` folders a transcript may live in: every ``~/.claude*`` and
+    ``$CLAUDE_CONFIG_DIR``, resolved."""
+    home = os.path.expanduser("~")
+    configs = [os.path.join(home, ".claude")]
+    try:
+        configs += [e.path for e in os.scandir(home) if e.name.startswith(".claude")]
+    except OSError:
+        pass
+    if os.environ.get("CLAUDE_CONFIG_DIR"):
+        configs.append(os.environ["CLAUDE_CONFIG_DIR"])
+    return [os.path.normcase(os.path.realpath(os.path.join(c, "projects"))) for c in configs]
+
+
+def _below(path: str, root: str) -> list[str] | None:
+    """The components of ``path`` under ``root`` (at least a project folder and a file)."""
+    try:
+        if os.path.commonpath([path, root]) != root:
+            return None
+    except ValueError:  # another drive
+        return None
+    parts = [p for p in re.split(r"[\\/]", path[len(root) :]) if p]
+    return parts if len(parts) >= 2 else None
+
+
+def valid_transcript(transcript: str | None) -> str | None:
+    """A ``transcript_path`` that, once resolved, lies under a Claude ``projects`` folder.
+
+    It must be absolute, have no ``..`` and no component that starts with ``-`` below the
+    project folder (whose own name, an encoded path, does start with one).
+    """
+    raw = transcript_path(transcript)
+    if raw is None or not os.path.isabs(raw) or ".." in re.split(r"[\\/]", raw):
+        return None
+    real = os.path.normcase(os.path.realpath(raw))
+    for root in _transcript_roots():
+        parts = _below(real, root)
+        if parts is not None:
+            return None if any(p.startswith("-") for p in parts[1:]) else raw
+    return None
+
+
 def end(transcript: str | None, reason: str | None = None) -> dict[str, Any]:
     """Remember the transcript a /clear closed, for the next restore; never writes the vault."""
     path = transcript_path(transcript)
@@ -258,7 +301,7 @@ def take_transcript(source: str | None, transcript: str | None) -> str | None:
     The one kept by ``end`` is handed out once.
     """
     if source == "compact":
-        return transcript_path(transcript)
+        return valid_transcript(transcript)
     if source == "clear" and store.LAST_TRANSCRIPT:
-        return store.LAST_TRANSCRIPT.pop()
+        return valid_transcript(store.LAST_TRANSCRIPT.pop())
     return None

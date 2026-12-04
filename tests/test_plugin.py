@@ -225,7 +225,9 @@ def test_stop_waiter_wakes_the_idle_model_with_a_four_hour_timeout() -> None:
 
     [stop] = [h for group in hooks["hooks"]["Stop"] for h in group["hooks"]]
     assert stop["asyncRewake"] is True and stop["timeout"] == 14400
-    assert stop["command"].startswith('uv run --quiet --script "${CLAUDE_PLUGIN_ROOT}/hooks/')
+    assert stop["command"].startswith(
+        'uv run --no-config --quiet --script "${CLAUDE_PLUGIN_ROOT}/hooks/'
+    )
     assert stop["command"].endswith("episteme-hook.py\" --client claude --event Stop --wait")
 
 
@@ -240,7 +242,7 @@ def test_work_state_hook_runs_on_every_session_start() -> None:
     assert group["matcher"] == "startup|resume|clear|compact"
     assert hook["timeout"] == 15
     assert hook["command"] == (
-        "uv run --no-project --python '>=3.14' python -I "
+        "uv run --no-config --no-project --python '>=3.14' python -I "
         '"${CLAUDE_PLUGIN_ROOT}/hooks/work-state.py"'
     )
     assert (PLUGIN / "hooks" / "work-state.py").is_file()
