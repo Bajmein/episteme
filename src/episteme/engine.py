@@ -19,6 +19,7 @@ from episteme.markdown import (
     ParsedNote,
     clip,
     clip_at_newline,
+    clip_with_mark,
     find_section,
     parse,
     section_end,
@@ -27,6 +28,7 @@ from episteme.memory.secrets import find_secrets
 from episteme.vault import Vault, is_ignored
 
 READ_CAP = 20_000
+SHOWN_CUT_MARK = "\n\n[episteme: cut here. Read the note with read to see the rest.]"
 BATCH_MAX = 20
 BATCH_CAP = 50_000
 SECTION_CAP = 60_000
@@ -114,8 +116,22 @@ class Engine:
                 "Split the note."
             )
 
+    @staticmethod
+    def _check_size(path: Path, rel: str) -> None:
+        """``invalid_argument`` when the file at ``path`` is over ``NOTE_MAX_BYTES``."""
+        try:
+            size = path.stat().st_size
+        except OSError:
+            return  # missing or unreadable: the read that follows reports it
+        if size > NOTE_MAX_BYTES:
+            raise invalid(
+                f"{rel} has {size} bytes, over the 2 MB limit; episteme does not read it. "
+                "Split the note."
+            )
+
     def load(self, rel: str) -> ParsedNote:
         path = self.vault.resolve(rel)
+        self._check_size(path, rel)
         try:
             text = path.read_text(encoding="utf-8", errors="replace")
         except FileNotFoundError as exc:
@@ -614,6 +630,13 @@ def _heading_window(parsed: ParsedNote, rel: str, heading: str) -> tuple[int, in
             f'no heading "{heading}" in {rel}. Headings are: {names or "none"}.',
         )
     return rng[0], rng[1]
+
+
+def shown_content(text: str) -> tuple[str, bool]:
+    """``text`` cut to ``READ_CAP`` at a line break with a notice, and whether it was cut."""
+    if len(text) <= READ_CAP:
+        return text, False
+    return clip_with_mark(text, READ_CAP, SHOWN_CUT_MARK), True
 
 
 def _truncate(text: str, start: int, end: int, cap: int) -> tuple[str, bool, int]:

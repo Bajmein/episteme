@@ -116,16 +116,24 @@ def track_ids(
     session: str | None,
     transcript: str | None = None,
     project_dir: str | None = None,
+    source: str | None = None,
 ) -> None:
     """Keep the session id, transcript path and worktree a hook passed, for this session.
 
     Agent calls (no ``hook_event``) and SessionEnd (its transcript is the one closing) change
-    nothing. ``project_dir`` is kept only when it is an existing absolute directory.
+    nothing. ``project_dir`` is kept only when it is an existing absolute directory. The session
+    id is write-once: once set, only a SessionStart with ``source="clear"`` (Claude Code gives
+    the cleared session a new id) replaces it, and a call with another id changes nothing.
     """
     if not hook_event or hook_event == "SessionEnd":
         return
+    sid = session_id(session)
+    held = store.IDS.get("session")
+    cleared = hook_event == "SessionStart" and source == "clear"
+    if sid and held and sid != held and not cleared:
+        return
     found = {
-        "session": session_id(session),
+        "session": sid,
         "transcript": transcript_path(transcript),
         "project_dir": _existing_dir(project_dir),
     }

@@ -166,7 +166,7 @@ def _register_session(server: MCPServer, engine: Engine) -> None:
         to launch the episteme:extractor agent, when [session] extract is on.
         """
         hookmode.check(hook_event)
-        sessions.track_ids(hook_event, session, transcript, project_dir)
+        sessions.track_ids(hook_event, session, transcript, project_dir, source)
         # An agent call passes no project_dir: the worktree a hook of this session passed.
         project_dir = project_dir or sessions.IDS.get("project_dir")
         if action not in ACTIONS:

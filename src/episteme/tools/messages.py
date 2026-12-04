@@ -39,6 +39,7 @@ _ALLOWED = {
     WHO: {"project"},
     SENT: set(),
 }
+IDS_MAX = 100  # message ids one messages(action="done") takes
 MAX_REMINDER_TURNS = 5  # agent turns since the last human prompt that still get Stop reminders
 BODIES_MAX = hookmode.CAP - 1_000  # bodies per hook answer; the rest is header and "more"
 URGENT_FLAG = "(urgente: lo marcó el remitente)"  # the sender's flag, not episteme's judgement
@@ -125,6 +126,11 @@ def _send(store: Store, who: Identity, args: dict[str, Any]) -> dict[str, Any]:
 def _done(store: Store, who: Identity, args: dict[str, Any]) -> dict[str, Any]:
     if not args["ids"]:
         raise invalid('action="done" needs ids. Pass message ids from messages(action="inbox").')
+    if len(args["ids"]) > IDS_MAX:
+        raise invalid(
+            f'action="done" takes at most {IDS_MAX} ids, got {len(args["ids"])}. '
+            "Send them in batches."
+        )
     return {"done": store.done(who, args["ids"])}
 
 
@@ -241,11 +247,19 @@ def is_subagent(agent_id: str | None) -> bool:
     return bool(agent_id) and not _PLACEHOLDER.fullmatch(agent_id or "")
 
 
+def _is_other_session(session: str) -> bool:
+    """A Claude hook naming a session other than the one this process fixed (write-once)."""
+    held = sessions.IDS.get("session")
+    return client_kind(*CALLER.get()) == "claude" and bool(held) and held != session
+
+
 def _hook_identity(engine: Engine, store: Store | None, call: HookCall) -> Identity | None:
     """Who the hook speaks for, or ``None`` when messaging has nothing to do here."""
     if store is None or is_subagent(call.agent_id):
         return None
     if not call.session or not _SAFE_ID.fullmatch(call.session):
+        return None
+    if _is_other_session(call.session):
         return None
     project = engine.project or engine.need_project(call.project)  # same one the tool uses
     allowed = engine.vault.config.messages.projects

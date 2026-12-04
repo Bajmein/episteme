@@ -10,8 +10,9 @@ import datetime as dt
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from episteme import untrusted
+from episteme.engine import shown_content
 from episteme.errors import NOT_FOUND, EpistemeError, invalid
-from episteme.markdown import body_without_title, compose, parse
+from episteme.markdown import body_without_title, clip_with_mark, compose, parse
 from episteme.memory import check_files, memory_slug, template_hint
 from episteme.memory.schema import _PROJECT_NAME
 from episteme.memory.secrets import _reject_secrets
@@ -29,6 +30,8 @@ ORIGINS = ("agent", "extractor")
 ACTIVE = "active"
 ARCHIVED = "archived"
 CURRENT_MAX = 64  # (project, worktree) pairs one process remembers
+SESSION_MAX = 200_000  # characters of state text kept, cut mark included (as PLAN_MAX)
+CUT_MARK = f"\n\n[episteme: state cut at {SESSION_MAX:,} characters]"
 
 # The state of each (project, worktree) in this process: set by save and restore. Bounded by
 # CURRENT_MAX; after a restart the state of this session_id (IDS) is looked up instead.
@@ -308,7 +311,7 @@ def _clean_body(body: str | None) -> str:
         )
     if text.split("\n", 1)[0].strip().startswith("# "):
         text = body_without_title(text).strip()
-    return text
+    return clip_with_mark(text, SESSION_MAX, CUT_MARK)
 
 
 def _check_origin(origin: str | None) -> str:
@@ -468,12 +471,14 @@ def show(engine: Engine, project: str, project_dir: str | None) -> dict[str, Any
     parsed = parse(text, rel)
     meta, body = parsed.frontmatter, parsed.body
     title = str(meta.get("task_title") or "").strip() or parsed.title
+    content, truncated = shown_content(body_without_title(body.strip()).strip())
     data: dict[str, Any] = {
         "found": True,
         "path": rel,
         "task_title": title,
         "saved_at": str(meta.get("saved_at") or "") or None,
-        "content": body_without_title(body.strip()).strip(),
+        "content": content,
+        "truncated": truncated,
     }
     for key in ("extracted_until", "transcript"):
         if meta.get(key):

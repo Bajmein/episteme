@@ -138,11 +138,11 @@ async def test_save_cuts_a_long_plan_at_a_line_break(vault: Path) -> None:
     plan = "# Largo\n\n" + "una línea del plan bastante larga\n" * 8000
     async with mcp_client(vault) as c:
         saved = await c.ok("plan", action="save", plan=plan, plan_path=PATH_A)
-        shown = await c.ok("plan", action="show", slug="plan-azul")
 
+    stored = (vault / "planes" / "fabrik" / "plan-azul.md").read_text(encoding="utf-8")
     assert len(plan) > PLAN_MAX
-    assert shown["content"].endswith(CUT_MARK.strip())
-    assert len(shown["content"]) <= PLAN_MAX
+    assert stored.rstrip().endswith(CUT_MARK.strip())
+    assert len(stored) <= PLAN_MAX + 1_000
     assert saved["saved"] is True
 
 

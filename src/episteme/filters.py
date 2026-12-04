@@ -9,6 +9,7 @@ from episteme.errors import invalid
 from episteme.vault import today
 
 PRIORITY_MAX = 5
+TAGS_MAX = 50  # tags one search takes; each one is a SQL condition and SQLite caps those
 VALID_VALUES = ("current", "expired")
 
 
@@ -37,6 +38,11 @@ class SearchFilters:
         """Reject values out of range with ``invalid_argument``."""
         if self.priority_min is not None and not (1 <= self.priority_min <= PRIORITY_MAX):
             raise invalid(f"priority_min must be 1-{PRIORITY_MAX}, got {self.priority_min}.")
+        if self.tags is not None and len(self.tags) > TAGS_MAX:
+            raise invalid(
+                f"tags has {len(self.tags)} entries, over the limit of {TAGS_MAX}. "
+                "Pass fewer tags."
+            )
         if self.valid is not None and self.valid not in VALID_VALUES:
             raise invalid(f'valid must be "current" or "expired", got "{self.valid}".')
 

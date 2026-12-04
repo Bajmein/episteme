@@ -286,6 +286,7 @@ class Store:
         """
         _check_body(body)
         _check_route(route)
+        self._check_sender_project(sender)
 
         def work(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
             address = _touch(conn, sender, now)
@@ -300,6 +301,15 @@ class Store:
             return {"id": message_id, "recipients": [addr for _, addr in recipients]}
 
         return self._write(work)
+
+    def _check_sender_project(self, sender: Identity) -> None:
+        """``invalid`` when ``sender`` speaks for a project outside ``[messages] projects``."""
+        projects = self.config.projects
+        if projects and sender.project not in projects:
+            raise invalid(
+                f"project {sender.project!r} is outside [messages] projects, so it cannot send. "
+                "Work from one of those projects."
+            )
 
     def _spend_budget(self, conn: sqlite3.Connection, sender: Identity) -> None:
         conn.execute("insert or ignore into budget(session_key) values (?)", (sender.key,))
