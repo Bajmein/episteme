@@ -289,7 +289,7 @@ wheels = [
 ]
 
 [[package]]
-name = "episteme"
+name = "episteme-memory"
 version = "0.39.0"
 source = { editable = "." }
 dependencies = [

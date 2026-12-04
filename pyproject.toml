@@ -1,5 +1,5 @@
 [project]
-name = "episteme"
+name = "episteme-memory"
 version = "0.39.0"
 description = "Agentic memory and knowledge vault: an MCP server that serves an Obsidian-compatible Markdown vault as persistent project documentation and memory."
 readme = "README.md"
@@ -115,3 +115,6 @@ sigterm = true
 [tool.coverage.report]
 show_missing = true
 skip_covered = true
+
+[tool.uv.build-backend]
+module-name = "episteme"

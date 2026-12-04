@@ -13,3 +13,4 @@ paths:
 - Cabecera de los dos README: bloque centrado con el banner (`static/banner-episteme.jpg`), una fila de badges de shields.io en `style=for-the-badge` (versión, Python, licencia y, en vivo sobre `main`, CI con `github/actions/workflow/status` y cobertura con `codecov/c/github`), el título, el lema y el selector de idioma. Nada de badges de tecnologías ni de plataformas.
 - Cada release cambia el badge de versión (estático) y la línea «**Versión actual: vX.Y.Z.**» («**Current version: vX.Y.Z.**» en inglés): conserva su forma exacta. El badge de cobertura no se toca.
 - Diagramas en `static/diagrams/`: el HTML es la fuente (plugin diagram-design, variante oscura) y lo que se incrusta es el PNG exportado a 2x. Si cambia el HTML, vuelve a exportarlo.
+- Los README usan URLs absolutas (`raw.githubusercontent.com` para imágenes, `github.com/.../blob/main` para enlaces) porque PyPI muestra `README.md`: un enlace relativo se rompe allí.
