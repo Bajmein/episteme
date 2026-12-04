@@ -123,12 +123,14 @@ El recall del `UserPromptSubmit` se salta los mensajes que genera Claude Code y 
 
 ## Estado del trabajo
 
-En Claude Code, el plugin registra en su `hooks.json` un hook `SessionStart` (matcher `startup|resume|clear|compact`, `timeout` de 15 s) que corre `plugin/hooks/work-state.py` con `uv run --no-project --python '>=3.14' python -I`. Solo usa la biblioteca estándar y no arranca el servidor. Lee `cwd` de la entrada del hook y le da al modelo, como `additionalContext` que empieza por `episteme · estado del trabajo`:
+En Claude Code, el plugin registra en su `hooks.json` un hook `SessionStart` (matcher `startup|resume|clear|compact`, `timeout` de 15 s) que corre `plugin/hooks/work-state.py` con `uv run --no-config --no-project --python '>=3.14' python -I`. Solo usa la biblioteca estándar y no arranca el servidor. Lee `cwd` de la entrada del hook y le da al modelo, como `additionalContext` que empieza por `episteme · estado del trabajo`:
 
 - la rama actual, si está al día con su remoto y cuántos archivos tienen cambios sin commit;
 - las ramas locales sin mezclar en `main`, los otros worktrees y el último tag;
 - las entradas de «Sin publicar» (o «Unreleased») de `.github/CHANGELOG.md` (si no existe, el de la raíz), hasta 6;
 - con `gh` instalado, los PR y los issues abiertos (6 s para las dos consultas).
+
+Con `--no-config` uv no lee ningún `uv.toml`, tampoco el del usuario: quien configure índice, proxy o TLS solo en su `uv.toml` tiene que pasarlo por variables de entorno (`UV_INDEX_URL`, `HTTP_PROXY`, `SSL_CERT_FILE`), que sí se respetan.
 
 git y gh comparten un presupuesto de 10 s desde que arranca el hook: lo que no termine a tiempo se queda fuera. No lleva `systemMessage`: la persona no ve nada. Cada línea es opcional: si su comando falla, no sale. Fuera de un repo git, o ante cualquier fallo, responde `{}`. Antes lo daba el módulo local `session-brief` de `/episteme:scaffold`, que ahora solo trae el mapa de módulos y el índice de reglas.
 
@@ -160,7 +162,7 @@ Al abrir una sesión, `plugin/hooks/episteme-hook.py` compara la versión instal
 Se dispara de dos formas:
 
 - **Al abrir Claude Code** (`SessionStart` `startup`): `episteme-hook.py --client claude` lo corre sobre el proyecto abierto, solo archivos. Si cambió algo, lo dice en la misma línea verde del aviso de versión (`episteme puso al día N archivos de este proyecto: …`). Un fallo va a stderr y no cambia nada más.
-- **A mano o desde un actualizador**: `uv run --script <plugin>/hooks/episteme-sync.py --root <carpeta> [--root …] --global` recorre las carpetas (7 niveles, sin enlaces simbólicos, `node_modules`, `.git` ni `.venv`) y, con `--global`, reinstala el plugin de agy (`agy plugin install`) si su versión no es la del plugin y corre `copilot plugin update episteme@episteme` si Copilot lo tiene. `--project <dir>` pone al día uno solo y `--check` dice qué cambiaría sin escribir. Sale siempre con 0: un proyecto roto no frena a los demás.
+- **A mano o desde un actualizador**: `uv run --no-config --script <plugin>/hooks/episteme-sync.py --root <carpeta> [--root …] --global` recorre las carpetas (7 niveles, sin enlaces simbólicos, `node_modules`, `.git` ni `.venv`) y, con `--global`, reinstala el plugin de agy (`agy plugin install`) si su versión no es la del plugin y corre `copilot plugin update episteme@episteme` si Copilot lo tiene. `--project <dir>` pone al día uno solo y `--check` dice qué cambiaría sin escribir. Sale siempre con 0: un proyecto roto no frena a los demás.
 
 La versión del servidor no la toca: un registro con `uvx …@vX.Y.Z` se cambia como en «Actualizar episteme» de `/episteme:setup`.
 

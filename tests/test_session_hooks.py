@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -19,8 +21,16 @@ pytestmark = pytest.mark.anyio
 
 BODY = "## Objetivo\n\nProbar el estado.\n\n## Siguiente paso\n\nCorrer los tests.\n"
 FAKE_KEY = "AKIA" + "ABCDEFGHIJKLMNOP"
-TRANSCRIPT = "/home/u/.claude/projects/-repo/abc.jsonl"
+CONFIG = os.path.join(tempfile.gettempdir(), "episteme-session-hooks-config")
+PROJECTS = os.path.join(CONFIG, "projects")
+TRANSCRIPT = os.path.join(PROJECTS, "-repo", "abc.jsonl")
 NUDGE = "el estado de la sesión no se actualiza desde hace"
+
+
+@pytest.fixture(autouse=True)
+def _claude_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The root a transcript path must lie under; ``mcp_client`` passes it to the server."""
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", CONFIG)
 
 
 def _fm(path: Path) -> dict:

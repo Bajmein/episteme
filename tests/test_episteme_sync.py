@@ -119,7 +119,7 @@ def test_copilot_template_runs_the_hook_for_each_message_event() -> None:
     assert set(hooks) == set(events)
     for event in events:
         (entry,) = hooks[event]
-        assert entry["bash"].startswith("uv run --quiet --script ")
+        assert entry["bash"].startswith("uv run --no-config --quiet --script ")
         assert entry["bash"].endswith(f"--client copilot --event {event}")
 
 

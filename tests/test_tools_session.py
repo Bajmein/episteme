@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -17,6 +19,12 @@ pytestmark = pytest.mark.anyio
 
 BODY = "## Objetivo\n\nProbar el estado.\n\n## Siguiente paso\n\nCorrer los tests.\n"
 FAKE_KEY = "AKIA" + "ABCDEFGHIJKLMNOP"
+
+
+@pytest.fixture(autouse=True)
+def _claude_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The root a transcript path must lie under; ``mcp_client`` passes it to the server."""
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", CONFIG)
 
 
 def _fm(path: Path) -> dict:
@@ -152,8 +160,9 @@ async def test_a_new_session_saves_a_state_of_its_own(vault: Path, tmp_path: Pat
     assert "Primera" in (vault / first["path"]).read_text(encoding="utf-8")
 
 
-OLD_TRANSCRIPT = "/home/u/.claude/projects/-repo/old.jsonl"
-NEW_TRANSCRIPT = "/home/u/.claude/projects/-repo/new.jsonl"
+CONFIG = os.path.join(tempfile.gettempdir(), "episteme-tools-session-config")
+OLD_TRANSCRIPT = os.path.join(CONFIG, "projects", "-repo", "old.jsonl")
+NEW_TRANSCRIPT = os.path.join(CONFIG, "projects", "-repo", "new.jsonl")
 
 
 @pytest.mark.parametrize(("now", "extracts"), [(NEW_TRANSCRIPT, True), (OLD_TRANSCRIPT, False)])

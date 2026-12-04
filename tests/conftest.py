@@ -72,6 +72,8 @@ async def mcp_client(
             **({"TZ": os.environ["TZ"]} if "TZ" in os.environ else {}),
             # With --cov, coverage's subprocess patch measures the server through these.
             **{k: v for k, v in os.environ.items() if k.startswith("COVERAGE_")},
+            # The root a transcript path must lie under (session tool).
+            **{k: v for k, v in os.environ.items() if k == "CLAUDE_CONFIG_DIR"},
         },
     )
     with open(os.devnull, "w") as errlog:

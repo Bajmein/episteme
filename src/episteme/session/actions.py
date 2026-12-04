@@ -10,7 +10,7 @@ from episteme.errors import invalid
 from episteme.hookmode import clean_line
 from episteme.memory import TEMPLATES
 from episteme.session import store
-from episteme.session.capture import take_transcript, transcript_path, without_summary
+from episteme.session.capture import take_transcript, valid_transcript, without_summary
 
 if TYPE_CHECKING:
     from episteme.engine import Engine
@@ -30,9 +30,14 @@ def restore_text(title: str, saved_at: str | None, content: str) -> str:
     return f"{head}\n\n{untrusted.as_data('estado de sesión', content)}" if content else head
 
 
-def extraction_order(project: str, transcript: str, state: dict[str, Any]) -> str:
-    """The line that asks the agent to launch the extractor on ``transcript``."""
-    managed = state.get("source") == "session"
+def extraction_order(engine: Engine, project: str, transcript: str, state: dict[str, Any]) -> str:
+    """The line that asks the agent to launch the extractor on ``transcript``.
+
+    ``estado=`` names the state only when it lives in the folder of ``project``.
+    """
+    managed = state.get("source") == "session" and str(state["path"]).startswith(
+        store.folder(engine, project) + "/"
+    )
     mark = state.get("extracted_until") or state.get("saved_at")
     saved = str(mark or "") if managed else ""
     since = saved if _SAVED_AT.fullmatch(saved) else SINCE_ALL
@@ -80,7 +85,7 @@ def _as_context(data: dict[str, Any], source: str | None) -> dict[str, Any]:
 
 def _resume_transcript(data: dict[str, Any]) -> str | None:
     """The transcript of the session that saved this state, when it is not this one."""
-    path = transcript_path(data.get("transcript"))
+    path = valid_transcript(data.get("transcript"))
     if path is None or path == store.IDS.get("transcript"):
         return None
     return path
@@ -112,7 +117,7 @@ def restore(
     path = _resume_transcript(data) if explicit else take_transcript(source, transcript)
     if path is None or not engine.vault.config.session.extract:
         return data
-    return {**data, "extract": extraction_order(project, path, data)}
+    return {**data, "extract": extraction_order(engine, project, path, data)}
 
 
 def _block_asked(path: str | None) -> bool:
