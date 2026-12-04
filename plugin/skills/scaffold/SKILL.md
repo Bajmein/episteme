@@ -32,7 +32,7 @@ Las plantillas llevan `{{nombre}}` y guías en `<!-- guía: … -->`. Al rellena
 
 ### 0. Tools
 
-Si salen como diferidas, carga `mcp__episteme__search` y `mcp__episteme__remember` con ToolSearch. Sin episteme todo funciona salvo el registro del paso 7: dilo y sigue.
+Si salen como diferidas, carga `mcp__episteme__search` y `mcp__episteme__remember` con ToolSearch. Sin episteme todo funciona salvo el registro del paso 6: dilo y sigue.
 
 ### 1. Inventario (una sola llamada de Bash)
 
@@ -93,11 +93,11 @@ Locales por defecto: sus rutas van a `.git/info/exclude` y se indexan en `CLAUDE
 - Cada glob de `paths:` de las reglas escritas coincide con al menos un archivo (`git ls-files '<glob>'`).
 - Los hooks copiados arrancan: `uv run --no-project python -I .claude/hooks/<hook>.py < /dev/null` sale con 0 (`python-serena.py` con los argumentos `pre` y `remind`).
 
-### 7. Registro en episteme
+### 6. Registro en episteme
 
 Guarda con `remember` una memoria `decision` del proyecto, título «Convenciones del proyecto: scaffold de episteme», con `description` (una línea, hasta 160 caracteres): las partes creadas o auditadas, la convención elegida, lo que quedó local y `files` con las rutas. Si ya existe una (`search` con ese título y `project`), usa `supersedes`. Con `auditar` no se guarda nada.
 
-### 8. Respuesta
+### 7. Respuesta
 
 Una tabla «archivo | creado / cambiado / sin cambios / omitido» y lo que quedó local. Sin commits: los cambios se revisan con `git diff`.
 
