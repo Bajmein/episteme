@@ -111,6 +111,15 @@ def state_block(summary: str | None) -> tuple[str | None, str] | None:
     return (title, text) if text else None
 
 
+# @CodeScene(disable:"Excess Number of Function Arguments") the five values a hook passes
+def _is_other_session(sid: str | None, hook_event: str, source: str | None) -> bool:
+    """Whether ``sid`` is not the session id this process fixed, and no ``/clear`` renews it."""
+    held = store.IDS.get("session")
+    if not sid or not held or sid == held:
+        return False
+    return not (hook_event == "SessionStart" and source == "clear")
+
+
 def track_ids(
     hook_event: str | None,
     session: str | None,
@@ -128,9 +137,7 @@ def track_ids(
     if not hook_event or hook_event == "SessionEnd":
         return
     sid = session_id(session)
-    held = store.IDS.get("session")
-    cleared = hook_event == "SessionStart" and source == "clear"
-    if sid and held and sid != held and not cleared:
+    if _is_other_session(sid, hook_event, source):
         return
     found = {
         "session": sid,
