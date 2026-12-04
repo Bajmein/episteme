@@ -253,7 +253,9 @@ def _own_session(call: HookCall) -> bool:
     The session id is write-once (``session.track_ids``): a Claude hook naming another is not.
     """
     session = call.session
-    if is_subagent(call.agent_id) or not session or not _SAFE_ID.fullmatch(session):
+    if is_subagent(call.agent_id):
+        return False
+    if not session or not _SAFE_ID.fullmatch(session):
         return False
     held = sessions.IDS.get("session")
     if not held or held == session:
