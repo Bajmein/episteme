@@ -112,6 +112,17 @@ def test_fetch_refuses_a_non_global_address(check: ModuleType, url: str) -> None
     assert result.error == check.PRIVATE_ERROR
 
 
+def test_fetch_reports_an_unresolvable_host_as_a_network_error(
+    check: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(check, "RETRY_DELAY", 0)
+
+    result = check.fetch("http://no-such-host.invalid/x")
+
+    assert result.status is None
+    assert result.error not in (None, check.PRIVATE_ERROR)
+
+
 def test_fetch_refuses_a_redirect_to_a_non_global_address(
     check: ModuleType, base: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

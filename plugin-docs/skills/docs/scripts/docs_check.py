@@ -92,9 +92,11 @@ def _allowed(url: str) -> bool:
     parts = urllib.parse.urlsplit(url)
     try:
         infos = socket.getaddrinfo(parts.hostname, parts.port, proto=socket.IPPROTO_TCP)
-        return bool(infos) and all(ipaddress.ip_address(i[4][0]).is_global for i in infos)
-    except (OSError, ValueError, UnicodeError):
+    except OSError:
+        return True  # unresolvable: urllib fails the same way, as a retryable network error
+    except (ValueError, UnicodeError):
         return False
+    return all(ipaddress.ip_address(str(i[4][0]).split("%")[0]).is_global for i in infos)
 
 
 def _origin(url: str) -> tuple[str, str | None, int | None]:
