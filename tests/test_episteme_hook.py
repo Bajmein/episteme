@@ -15,7 +15,9 @@ from pathlib import Path
 import pytest
 from conftest import TODAY
 
+from episteme import untrusted
 from episteme.messages import Identity, Route, Store
+from episteme.tools.messages import URGENT_FLAG
 from episteme.vault import Messages
 
 ROOT = Path(__file__).parents[1]
@@ -545,7 +547,7 @@ LINUX_ONLY = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="re
 def _reminder(address: str, id_: int, sender: str, body: str) -> str:
     return (
         f"episteme · messages: urgent message(s) for {address} still open (not done):\n"
-        f"[{id_}] from {sender} (urgent): {body}\n"
+        f"[{id_}] from {sender} {URGENT_FLAG}:\n{untrusted.as_data(f'mensaje {id_}', body)}\n"
         f'Answer it and mark it done: messages(action="send", reply_to={id_}, body=...) '
         f'or messages(action="done", ids=[{id_}]).'
     )
@@ -608,7 +610,8 @@ def _answer(proc: subprocess.Popen[str]) -> dict:
 
 def _notice(address: str, sender: str, urgent: bool) -> str:
     head = f"episteme · messages: 1 new{' (1 urgent)' if urgent else ''} for {address} from "
-    tail = " Urgent: pause at the next safe point and answer." if urgent else ""
+    flag = " Urgent (flagged by the sender, not by episteme): pause at the next safe point"
+    tail = f"{flag} and answer." if urgent else ""
     return f'{head}{sender}. Call messages(action="inbox").{tail}'
 
 
@@ -853,7 +856,9 @@ def _copilot_hook(
 
 
 def _bodies(address: str, sender: str, body: str, flag: str = "") -> str:
-    return f"episteme · messages: delivered to {address}:\n[1] from {sender}{flag}: {body}"
+    mark = f" {URGENT_FLAG}" if flag else ""
+    data = untrusted.as_data("mensaje 1", body)
+    return f"episteme · messages: delivered to {address}:\n[1] from {sender}{mark}:\n{data}"
 
 
 @pytest.mark.parametrize(
@@ -872,6 +877,21 @@ def test_copilot_delivers_the_full_body_of_a_pending_message(
     body = _bodies(address, sender, "ping", flag)
     assert lines == [{"additionalContext": f"{line}\n{body}"}]  # one object: Copilot reads one
     assert _states(vault) == ["read"]
+
+
+def test_copilot_delivery_keeps_every_data_block_closed_within_the_cap(
+    store: Store, copilot_project: Path
+) -> None:
+    store.touch(SENDER)
+    address = store.touch(COPILOT)
+    for _ in range(5):
+        store.send(SENDER, "z" * 3000, Route(to=address))
+
+    [out] = _copilot_hook("userPromptSubmitted", copilot_project)
+
+    text = out["additionalContext"]
+    assert len(text) <= 10_000
+    assert text.count(untrusted.DATA_CLOSE) == text.count(f"{untrusted.OWN_PREFIX} dato:") > 0
 
 
 @pytest.mark.parametrize("event", list(COPILOT_EVENTS))

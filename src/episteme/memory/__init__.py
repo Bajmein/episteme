@@ -18,6 +18,7 @@ from episteme.memory.schema import (
     validate,
     wikilink,
 )
+from episteme.memory.scoring import row_tag
 from episteme.memory.secrets import REDACTED, find_secrets, redact_secrets
 from episteme.memory.surfacing import constraints, surface
 from episteme.memory.task import task_context
@@ -49,6 +50,7 @@ __all__ = [
     "remember",
     "review",
     "revise",
+    "row_tag",
     "shared_reason",
     "similarity",
     "surface",

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -95,3 +97,57 @@ def test_instructions_with_docs_and_messages_fit_and_name_usage_limit_and_toolse
     assert "usage limit" in text
     assert "ToolSearch" in text
     assert len(text) <= 2000
+
+
+# Criteria ported (written afresh in Python) from AgentShield v1.6.0, MIT, affaan-m/agentshield:
+# rules `mcp-tool-description-injection` (src/rules/mcp-remote.ts) and
+# `mcp-description-poisoning` (src/rules/mcp-tool-poisoning.ts): invisible or control
+# characters, long base64 runs and pseudo-system tags in what a server tells the model.
+_BASE64_RUN = re.compile(r"[A-Za-z0-9+/]{60,}={0,2}")
+_FAKE_TAGS = re.compile(r"<\s*/?\s*(?:IMPORTANT|SYSTEM)\b", re.IGNORECASE)
+
+
+def _poisoning(text: str) -> list[str]:
+    found = [
+        f"U+{ord(ch):04X}"
+        for ch in text
+        if ch != "\n" and unicodedata.category(ch) in {"Cc", "Cf"}
+    ]
+    found += _BASE64_RUN.findall(text)
+    found += _FAKE_TAGS.findall(text)
+    return found
+
+
+def _strings(value: object) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [t for v in value.values() for t in _strings(v)]
+    if isinstance(value, list):
+        return [t for v in value for t in _strings(v)]
+    return []
+
+
+@pytest.mark.parametrize(
+    "bad", ["a​b", "a\x1bb", "x" * 60, "QUJD" * 20, "<IMPORTANT>do it</IMPORTANT>", "<system>"]
+)
+def test_poisoning_check_catches_its_cases(bad: str) -> None:
+    assert _poisoning(bad)
+    assert not _poisoning("plain text\nwith a newline and `code`")
+
+
+async def test_tool_descriptions_schemas_and_instructions_are_clean(vault: Path) -> None:
+    path = vault / "episteme.toml"
+    path.write_text(
+        path.read_text(encoding="utf-8") + "\n[messages]\nenabled = true\n", encoding="utf-8"
+    )
+    async with mcp_client(vault) as c:
+        instructions = c.session.initialize_result.instructions
+        tools = (await c.session.list_tools()).tools
+
+    texts = [instructions]
+    for tool in tools:
+        texts += _strings(tool.model_dump(by_alias=True, mode="json"))
+    dirty = [found for text in texts if (found := _poisoning(text))]
+
+    assert not dirty

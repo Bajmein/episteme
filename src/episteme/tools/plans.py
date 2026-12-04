@@ -7,7 +7,7 @@ from typing import Annotated, Any, NamedTuple
 from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
-from episteme import hookmode, plans
+from episteme import hookmode, plans, untrusted
 from episteme.engine import Engine
 from episteme.errors import invalid
 from episteme.tools.args import HookEvent, ProjectArg, dump
@@ -153,10 +153,11 @@ def _restore(engine: Engine, call: _Call) -> str:
         return dump(data)
     if not data["found"]:
         return hookmode.render(call.event, "")
-    title = hookmode.clean_line(data["title"] or data["path"])
-    saved = (data["saved_at"] or "").replace("T", " ")[:16]
+    title = untrusted.field(data["title"] or data["path"])
+    saved = hookmode.clean_line((data["saved_at"] or "").replace("T", " ")[:16])
     text = (
-        f"Plan de esta tarea en episteme: `{data['path']}` — {title} (guardado {saved}). "
+        f"Plan de esta tarea en episteme: `{untrusted.field(data['path'])}` — {title} "
+        f"(guardado {saved}). "
         "Léelo con read si necesitas volver a él."
     )
     return hookmode.render(call.event, text)

@@ -15,7 +15,7 @@ from episteme.markdown import (
 )
 from episteme.memory.files import _files_of
 from episteme.memory.schema import MIN_CONTEXT_SCORE, STOPWORDS_EN
-from episteme.memory.scoring import recency
+from episteme.memory.scoring import recency, row_tag
 from episteme.vault import MEMORY, PLAN, SESSION, today
 
 if TYPE_CHECKING:
@@ -207,10 +207,11 @@ def _related_notes(engine: Engine, query: str, terms: list[list[str]]) -> list[A
 
 def _memory_block(row: Any) -> str:
     """The listing of a memory: header line plus a clipped excerpt of its body."""
+    body = " ".join(body_without_title(row["body"] or "").split())
     excerpt = clean_line(row["description"] or "") or clip(
-        " ".join(body_without_title(row["body"] or "").split()), EXCERPT_CHARS
+        clean_line(body, len(body) + 1), EXCERPT_CHARS
     )
-    head = f"- [{row['type']} p{row['priority']}] {clean_line(row['title'])} ({row['path']})"
+    head = f"- {row_tag(row)} {clean_line(row['title'])} ({clean_line(row['path'])})"
     return f"{head}\n  {excerpt}"
 
 
@@ -220,7 +221,7 @@ def _linked_group(
     """``(line, entry)`` items for the linked memories, at most ``LINKED_MAX``."""
     return [
         (
-            f"- [{r['type']} p{r['priority']}] {clean_line(r['title'])} ({r['path']})",
+            f"- {row_tag(r)} {clean_line(r['title'])} ({clean_line(r['path'])})",
             {"path": r["path"], "score": None, "kind": "linked"},
         )
         for r in _linked_memories(engine, chosen, project)[:LINKED_MAX]

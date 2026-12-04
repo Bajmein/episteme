@@ -131,7 +131,7 @@ def trail_block(engine: Engine, skip: set[str]) -> tuple[str, list[dict[str, Any
         chosen,
         "trail",
         lambda r: (
-            f"- [{r['type']} p{r['priority']}] {clean_line(r['title'])} ({r['path']})"
+            f"- {memory.row_tag(r)} {clean_line(r['title'])} ({clean_line(r['path'])})"
             f"{_description_tail(r)} · {labels[TRAIL[r['path']]]}"
         ),
     )
@@ -176,7 +176,7 @@ def overdue_block(engine: Engine, project: str) -> tuple[str, list[dict[str, Any
         'episteme · recordatorios vencidos (al resolver uno: revise(note, action="dismiss")):',
         rows,
         "reminder",
-        lambda r: f"- [{r['due']}] {clean_line(r['title'])} ({r['path']})",
+        lambda r: f"- [{clean_line(r['due'])}] {clean_line(r['title'])} ({clean_line(r['path'])})",
     )
 
 
@@ -423,8 +423,8 @@ def recall(
         chosen,
         "recall",
         lambda r: (
-            f"- [{r['type']} p{r['priority']}{_project_tag(r, project)}] "
-            f"{clean_line(r['title'])} ({r['path']}){_description_tail(r)}"
+            f"- {memory.row_tag(r, _project_tag(r, project))} "
+            f"{clean_line(r['title'])} ({clean_line(r['path'])}){_description_tail(r)}"
         ),
     )
 

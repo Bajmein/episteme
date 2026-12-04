@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from episteme import untrusted
 from episteme.errors import NOT_FOUND, EpistemeError, invalid
 from episteme.markdown import body_without_title, compose, parse
 from episteme.memory import check_files, memory_slug, template_hint
@@ -300,7 +301,7 @@ def _clean_title(title: str | None) -> str | None:
 
 def _clean_body(body: str | None) -> str:
     """The body without its leading ``# title`` line (written from the title)."""
-    text = (body or "").strip()
+    text = untrusted.strip_data_frame(body or "").strip()
     if not text:
         raise invalid(
             'body is empty. Write the state with the session template (action="template").'

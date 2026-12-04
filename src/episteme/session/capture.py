@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
-from episteme import hookmode
+from episteme import hookmode, untrusted
 from episteme.errors import EpistemeError
 from episteme.markdown import compose
 from episteme.memory import redact_secrets
@@ -101,7 +101,7 @@ def state_block(summary: str | None) -> tuple[str | None, str] | None:
     block = _last_block(clean_summary(summary))
     if block is None:
         return None
-    text = redact_secrets(block).strip()
+    text = untrusted.strip_data_frame(redact_secrets(block)).strip()
     title: str | None = None
     first, _, rest = text.partition("\n")
     if first.startswith("# "):
