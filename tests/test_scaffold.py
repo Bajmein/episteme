@@ -169,6 +169,15 @@ def test_session_brief_leaves_the_work_state_to_the_plugin(python_repo: Path) ->
     assert "estado del trabajo" not in output["systemMessage"]
 
 
+def test_session_brief_settings_skip_resume_and_fork() -> None:
+    settings = json.loads(
+        (TEMPLATES / "settings" / "session-brief.json").read_text(encoding="utf-8")
+    )
+
+    [group] = settings["hooks"]["SessionStart"]
+    assert group["matcher"] == "startup|clear|compact"
+
+
 @pytest.mark.parametrize("stdin", ["", "{}"])
 def test_python_serena_with_an_empty_event_is_silent(stdin: str, tmp_path: Path) -> None:
     done = _run_hook("python-serena.py", "pre", stdin=stdin, cwd=tmp_path)

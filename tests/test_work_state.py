@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -99,3 +101,25 @@ def test_work_state_with_bad_input_prints_an_empty_object(stdin: str, tmp_path: 
 
     assert done.returncode == 0
     assert json.loads(done.stdout) == {}
+
+
+def test_work_state_skips_git_once_the_budget_is_spent(repo: Path) -> None:
+    hook = runpy.run_path(str(HOOK), run_name="work_state")
+    hook["run"].__globals__["DEADLINE"] = time.monotonic() - 1
+
+    assert hook["run"](["git", "status"], repo) is None
+    assert hook["output"]({"cwd": str(repo)}) == {}
+
+
+def test_work_state_gives_up_on_gh_at_the_deadline(tmp_path: Path) -> None:
+    hook = runpy.run_path(str(HOOK), run_name="work_state")
+    slow = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        stdout=subprocess.PIPE, text=True, encoding="utf-8",
+    )
+    started = time.monotonic()
+
+    lines = hook["finish_gh"]({"PR abiertos": slow}, started)
+
+    assert time.monotonic() - started < 3
+    assert lines == [f"- PR abiertos: sin respuesta de gh en {hook['GH_TIMEOUT']} s"]

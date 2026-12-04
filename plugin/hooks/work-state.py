@@ -26,6 +26,8 @@ BASE_BRANCH = "main"
 HEADER = "episteme · estado del trabajo"
 GH_TIMEOUT = 6
 GIT_TIMEOUT = 3
+BUDGET = 10  # seconds for all of git and gh, well under the hook's timeout of 15
+DEADLINE = time.monotonic() + BUDGET  # taken when the hook starts
 DESC_MAX = 110
 CHANGELOG_MAX = 6
 GH_QUERIES = {
@@ -40,8 +42,11 @@ GH_QUERIES = {
 }
 
 
-def run(args: list[str], root: Path, timeout: int = GIT_TIMEOUT) -> str | None:
-    """Return the command's stdout, or None if it fails or times out."""
+def run(args: list[str], root: Path) -> str | None:
+    """Return the command's stdout, or None if it fails, times out or the budget is spent."""
+    timeout = min(GIT_TIMEOUT, DEADLINE - time.monotonic())
+    if timeout <= 0:
+        return None
     try:
         # fixed argv, no shell.
         done = subprocess.run(  # nosec B603
@@ -82,8 +87,7 @@ def gh_line(label: str, proc: subprocess.Popen[str], deadline: float) -> str:
     return f"- {label}: " + ("; ".join(items) if items else "ninguno")
 
 
-def finish_gh(procs: dict[str, subprocess.Popen[str]]) -> list[str]:
-    deadline = time.monotonic() + GH_TIMEOUT  # one budget for all the queries
+def finish_gh(procs: dict[str, subprocess.Popen[str]], deadline: float) -> list[str]:
     return [gh_line(label, proc, deadline) for label, proc in procs.items()]
 
 
@@ -174,13 +178,14 @@ def repo_root(cwd: str) -> Path | None:
 def build(root: Path) -> str:
     """The work state of the repo at ``root``, as context for Claude."""
     procs = start_gh(root)
+    gh_deadline = min(time.monotonic() + GH_TIMEOUT, DEADLINE)  # one budget for all queries
     state = [branch_line(root), branches_line(root), worktrees_line(root), tag_line(root)]
     lines = [
         HEADER,
         "",
         *[line for line in state if line],
         *changelog_lines(root),
-        *finish_gh(procs),
+        *finish_gh(procs, gh_deadline),
     ]
     return "\n".join(lines) + "\n"
 
