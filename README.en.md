@@ -171,7 +171,7 @@ When compacting, episteme saves the work state; in a new session you pick it up 
 - **It searches by words, not by meaning.** «marketing» does not find «mkt»: that is why each memory carries `keywords` with synonyms. With bge-m3 and 147 real queries, only 3 found anything new ([measurement](docs/desarrollo.md#medir-si-los-embeddings-aportan), in Spanish).
 - **It warns, it does not force.** The rules arrive in time, but Claude can ignore them.
 - **It does not tidy itself.** Merging and resolving contradictions is for you to approve, with `/episteme:mantencion` ([Maintenance](docs/mantencion.md), in Spanish).
-- **The password filter is not perfect.** It knows the usual formats: do not dictate secrets.
+- **The password filter is not perfect.** It knows the usual formats: do not dictate secrets. What is treated as data and what is an accepted limit is in [Security](docs/seguridad.md) (in Spanish).
 
 ## Documentation
 
@@ -186,6 +186,7 @@ All in Spanish.
 | [Plans](docs/planes.md) | The copy of each plan |
 | [Documentation suites](docs/documentacion.md) | Third-party documentation in the vault |
 | [Hooks](docs/hooks.md) | Configuration and permissions |
+| [Security](docs/seguridad.md) (in Spanish) | What is data and what is an order, defences and accepted limits |
 | [Maintenance](docs/mantencion.md) | Archiving, backup and review |
 | [OMEGA migration](docs/migracion-omega.md) | Bringing over the OMEGA memories |
 | [Development](docs/desarrollo.md) | Tests, lint, CI and release |

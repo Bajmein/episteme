@@ -18,6 +18,7 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ### Añadido
 
+- [Seguridad](../docs/seguridad.md): el modelo de amenaza en un documento: qué es dato y qué es orden, la redacción de credenciales, las defensas de los hooks frente a un repo ajeno, la raíz de los transcripts, los topes, los permisos y los límites que se aceptan (el cupo de mensajes, el `session_id`, el rebinding de DNS en `docs_check`, `migrate_omega`, el registro por tag y el `allow` de `session`, `plan` y `digest-allow`).
 - `read` y `search` añaden `warnings` («`<tipo de credencial> in <ruta>`») cuando lo que devuelven parece una credencial. El texto no se redacta.
 - El filtro de credenciales reconoce más formatos de prefijo fijo: GitLab, PyPI, SendGrid, DigitalOcean, Twilio, Discord, xAI, Linear, OAuth de Google, tokens de app y webhooks de Slack, claves de Stripe de prueba y restringidas, `AccountKey=` de Azure, `Authorization: Basic`, bloques PGP de clave privada y asignaciones con `pwd`, `contraseña`, `clave` o `credential`. En una asignación también cuenta un valor largo sin dígitos con mayúsculas y minúsculas.
 

@@ -14,6 +14,8 @@ La respuesta es de mejor esfuerzo: es un proyecto personal y no hay plazo garant
 
 episteme es un servidor local que habla por stdio y no usa la red. El vault y su `episteme.toml` son de confianza: quien puede escribir en ellos ya controla el servidor. Lo que se considera una vulnerabilidad es lo que permite a una entrada no confiable (el contenido de una nota o de una memoria, o los argumentos de un tool) salirse de ese marco.
 
+El modelo completo (qué es dato y qué es orden, las defensas de los hooks y los topes) está en [`docs/seguridad.md`](docs/seguridad.md).
+
 ## Riesgos aceptados
 
 - **Una memoria guardada vuelve al contexto.** Lo que el agente guarda con `remember` o `revise` se entrega después en `context` y `search`. No se restringen `priority=5` ni `project="_shared"`: el uso normal depende de que el agente guarde normas y memorias compartidas. El freno es que esos dos tools, y `docs(action="write")`, quedan en «ask» en los permisos que instala `/episteme:setup`.

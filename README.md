@@ -168,7 +168,7 @@ Al compactar, episteme guarda el estado del trabajo; en una sesión nueva lo ret
 - **Busca por palabras, no por significado.** «marketing» no encuentra «mkt»: por eso cada memoria lleva `keywords` con sinónimos. Con bge-m3 y 147 consultas reales, solo 3 encontraron algo nuevo ([medición](docs/desarrollo.md#medir-si-los-embeddings-aportan)).
 - **Avisa, no obliga.** Las normas llegan a tiempo, pero Claude puede ignorarlas.
 - **No se ordena solo.** Unificar y resolver contradicciones lo apruebas tú, con `/episteme:mantencion` ([Mantención](docs/mantencion.md)).
-- **El filtro de contraseñas no es perfecto.** Conoce los formatos habituales: no dictes secretos.
+- **El filtro de contraseñas no es perfecto.** Conoce los formatos habituales: no dictes secretos. Lo que se trata como dato y lo que se acepta como límite está en [Seguridad](docs/seguridad.md).
 
 ## Documentación
 
@@ -181,6 +181,7 @@ Al compactar, episteme guarda el estado del trabajo; en una sesión nueva lo ret
 | [Planes](docs/planes.md) | La copia de cada plan |
 | [Suites de documentación](docs/documentacion.md) | Documentación de terceros en el vault |
 | [Hooks](docs/hooks.md) | Configuración y permisos |
+| [Seguridad](docs/seguridad.md) | Qué es dato y qué es orden, defensas y límites aceptados |
 | [Mantención](docs/mantencion.md) | Archivado, backup y revisión |
 | [Migración de OMEGA](docs/migracion-omega.md) | Traer las memorias de OMEGA |
 | [Desarrollo](docs/desarrollo.md) | Tests, lint, CI y release |
