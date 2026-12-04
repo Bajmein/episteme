@@ -65,8 +65,11 @@ def _below(path: str, root: str) -> list[str] | None:
 
 def _clean_path(raw: str) -> bool:
     """An absolute ``.jsonl`` with no shell, control or bidi character and no ``..``."""
-    hidden = any(unicodedata.category(c) in INVISIBLE for c in raw)
-    if len(raw) > PATH_MAX or not raw.endswith(".jsonl") or hidden:
+    if len(raw) > PATH_MAX:
+        return False
+    if not raw.endswith(".jsonl"):
+        return False
+    if any(unicodedata.category(c) in INVISIBLE for c in raw):
         return False
     return UNSAFE.search(raw) is None and os.path.isabs(raw) and ".." not in re.split(r"[\\/]", raw)
 
