@@ -4,13 +4,14 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+## [0.38.0] - 2026-12-04
+
 ### Seguridad
 
 - Hooks de agy y Copilot CLI frente a un repo ajeno: `episteme-sync.py` escribe sin seguir enlaces simbólicos y de forma atómica; git corre sin `fsmonitor`, sin la config del sistema y, en la comprobación de versión, fuera del repo y sin su `.git/config`; la base `messages.db` se rechaza si trae vistas, triggers o tablas virtuales, o si no es del usuario; los mensajes y notas se limpian de caracteres de control; `work-state.py` corre git sin `fsmonitor`.
-- `work-state.py` trata como dato lo que viene de GitHub y del repo: los títulos y ramas de `gh` y las entradas de «Sin publicar» pasan por la limpieza de caracteres de control, escapes y marcas bidi, se recortan y llevan un rótulo de dato; el CHANGELOG solo se lee si es un archivo regular y con tope de lectura. `transcript_digest.py` quita las etiquetas de ruido con un recorrido lineal, sin el retroceso de la expresión regular. El módulo `doc-review` de `/episteme:scaffold` corre git sin `fsmonitor` ni config del sistema y guarda su estado sin seguir enlaces simbólicos y de forma atómica. `docs_check.py` crea y deja `.inbox/` en 0700.
+- `work-state.py` trata como dato lo que viene de GitHub y del repo: los títulos y ramas de `gh` y las entradas de «Sin publicar» pasan por la limpieza de caracteres de control, escapes y marcas bidi, se recortan y llevan un rótulo de dato; el CHANGELOG solo se lee si es un archivo regular y con tope de lectura. `transcript_digest.py` quita las etiquetas de ruido con un recorrido lineal, sin el retroceso de la expresión regular. El módulo `doc-review` de `/episteme:scaffold` corre git sin `fsmonitor` ni config del sistema y guarda su estado sin seguir enlaces simbólicos y de forma atómica. `docs_check.py` crea y deja la bandeja (`.index/docs-inbox/`) en 0700.
 - `docs_check.py` (`/episteme-docs:docs`) solo descarga de direcciones públicas: rechaza las de loopback, red local o enlace local, también tras una redirección, y no reenvía la cabecera `Authorization` (la `CONTEXT7_API_KEY`) a otro origen.
 - El hook `python-serena.py` de `/episteme:scaffold` guarda su estado en `~/.cache/claude-python-serena/` (carpeta 0700), con el hash del id de la sesión como nombre, en vez de en la carpeta temporal compartida.
-
 - El recall por mensaje lee como mucho 20 000 caracteres del mensaje y de la respuesta, y su búsqueda de identificadores ya no es cuadrática; el filtro de `%%` y el de código en línea de las notas tampoco.
 - `session(action="save")` y `capture` cortan el estado a 200 000 caracteres (como los planes) en vez de guardarlo entero, y rechazan (`invalid_argument`) un texto sacado de un `show` recortado, que perdería el resto. `show` de sesión y de plan devuelven el contenido cortado a 20 000 caracteres, con `truncated`.
 - `search` admite hasta 50 `tags` y `messages(action="done")` hasta 100 `ids` (`invalid_argument` si se pasan). Una nota de más de 2 MB no se lee.
@@ -21,12 +22,12 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 - [Seguridad](../docs/seguridad.md): el modelo de amenaza en un documento: qué es dato y qué es orden, la redacción de credenciales, las defensas de los hooks frente a un repo ajeno, la raíz de los transcripts, los topes, los permisos y los límites que se aceptan (el cupo de mensajes, el `session_id`, el rebinding de DNS en `docs_check`, `migrate_omega`, el registro por tag y el `allow` de `session`, `plan` y `digest-allow`).
 - `read` y `search` añaden `warnings` («`<tipo de credencial> in <ruta>`») cuando lo que devuelven parece una credencial. El texto no se redacta.
 - El filtro de credenciales reconoce más formatos de prefijo fijo: GitLab, PyPI, SendGrid, DigitalOcean, Twilio, Discord, xAI, Linear, OAuth de Google, tokens de app y webhooks de Slack, claves de Stripe de prueba y restringidas, `AccountKey=` de Azure, `Authorization: Basic`, bloques PGP de clave privada y asignaciones con `pwd`, `contraseña`, `clave` o `credential`. En una asignación también cuenta un valor largo sin dígitos con mayúsculas y minúsculas.
+- Un test comprueba que las instrucciones y las descripciones y esquemas de los tools no llevan caracteres invisibles, texto en base64 largo ni marcas `<IMPORTANT>` o `<SYSTEM>` (criterio de AgentShield, MIT).
 
 ### Cambiado
 
 - La orden de extracción solo se da para un transcript bajo `~/.claude*/projects/` o `$CLAUDE_CONFIG_DIR/projects/` (absoluto, sin `..`, sin componentes que empiecen por `-` bajo la carpeta del proyecto), también el que sale del frontmatter del estado; `estado=` solo nombra un estado del proyecto actual. `digest-allow.py` exige la misma raíz y `extract-wake.py` pide actuar solo con la orden del contexto de `SessionStart` de episteme.
-- Los `uv run` de los hooks del plugin (también los de agy y Copilot CLI) y los del extractor y `/episteme-docs:docs` llevan `--no-config`: uv no lee el `uv.toml` de la carpeta actual, que puede ser de un repo ajeno. También los shebangs de `episteme-hook.py` y `episteme-sync.py`. Con `--no-config` uv no lee ningún `uv.toml`, tampoco el del usuario: quien configure índice, proxy o TLS solo en su `uv.toml` tiene que pasarlo por variables de entorno (`UV_INDEX_URL`, `HTTP_PROXY`, `SSL_CERT_FILE`), que sí se respetan.
-
+- Los `uv run` de los hooks del plugin (también los de agy y Copilot CLI) y los del extractor y `/episteme-docs:docs` llevan `--no-config`: uv no lee el `uv.toml` de la carpeta actual, que puede ser de un repo ajeno. También los shebangs de `episteme-hook.py` y `episteme-sync.py`. Con `--no-config` uv no lee ningún `uv.toml`, tampoco el del usuario: quien configure índice, proxy o TLS solo en su `uv.toml` tiene que pasarlo por variables de entorno (`UV_DEFAULT_INDEX` o `UV_INDEX_URL`, `HTTP_PROXY`/`HTTPS_PROXY`, `SSL_CERT_FILE`), que sí se respetan.
 - Se rechazan, en todas las plataformas, las rutas, proyectos, slugs de plan y zonas de `episteme.toml` con un nombre que Windows no admite: dispositivos (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`, también con extensión: `con.md`), `:` y punto o espacio final. Una nota existente con uno de esos nombres deja de leerse con `read` y el índice la salta: renómbrala a mano, fuera de episteme (por ejemplo en Obsidian). Detalle en [Configuración](../docs/configuracion.md).
 - `~/.episteme`, la bandeja de docs y las copias de `[backup]` se crean con permisos 0700 y `episteme.toml` nuevo con 0600 (Linux y macOS).
 - Las entradas de `files` de una memoria admiten hasta 512 caracteres, y el patrón que casa con todo se detecta sin expresión regular.
@@ -42,10 +43,6 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 - El índice vuelve a comprobar cada nota con las reglas del vault al cargarla, así que un symlink cambiado después de indexar no la saca del vault.
 - `docs(action="remove")` rechaza una suite dentro de un symlink, no solo el symlink final.
 - `recall` lee y escribe `[recall] groups` bajo el bloqueo de escritura: dos cambios a la vez ya no se pisan, y un `episteme.toml` roto da `invalid_argument`. Los nombres de proyecto de `recall` se validan como los de las memorias.
-
-### Añadido
-
-- Un test comprueba que las instrucciones y las descripciones y esquemas de los tools no llevan caracteres invisibles, texto en base64 largo ni marcas `<IMPORTANT>` o `<SYSTEM>` (criterio de AgentShield, MIT).
 
 ## [0.37.0] - 2026-12-04
 
@@ -680,7 +677,8 @@ Sin tag propio: salió dentro de `v0.3.3`.
 - Tools `search`, `read` y `links`; `remember` y `revise` con validación del esquema; `review` y `context`; los tools para hooks.
 - `scripts/migrate_omega.py` para migrar un export de OMEGA.
 
-[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.37.0...HEAD
+[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.38.0...HEAD
+[0.38.0]: https://github.com/Bajmein/episteme/compare/v0.37.0...v0.38.0
 [0.37.0]: https://github.com/Bajmein/episteme/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/Bajmein/episteme/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/Bajmein/episteme/compare/v0.34.0...v0.35.0

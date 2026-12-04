@@ -16,7 +16,7 @@ El servidor se registra en un `.mcp.json` en la raíz del proyecto, excluido de 
     "episteme": {
       "type": "stdio",
       "command": "uvx",
-      "args": ["--from", "git+https://github.com/Bajmein/episteme@v0.37.0", "episteme", "--project", "fabrik"]
+      "args": ["--from", "git+https://github.com/Bajmein/episteme@v0.38.0", "episteme", "--project", "fabrik"]
     }
   }
 }
@@ -26,7 +26,7 @@ Si tienes el binario `episteme` en el PATH (`uv tool install`), pon en `command`
 
 Si el proyecto estaba registrado en scope local (`claude mcp get episteme` dice «Local config»), quita ese registro en cada cuenta (`claude mcp remove --scope local episteme`, con un respaldo del `.claude.json` antes): el scope local tiene prioridad sobre el `.mcp.json` y lo taparía.
 
-Quien ya use SSH con GitHub puede usar `git+ssh://git@github.com/Bajmein/episteme@v0.37.0` en su lugar. Sin `--vault` usa el vault global `~/.episteme` y lo crea, con un `episteme.toml` mínimo (zona `memory`), si no existe.
+Quien ya use SSH con GitHub puede usar `git+ssh://git@github.com/Bajmein/episteme@v0.38.0` en su lugar. Sin `--vault` usa el vault global `~/.episteme` y lo crea, con un `episteme.toml` mínimo (zona `memory`), si no existe.
 
 Actualizar es cambiar el tag en `args` del `.mcp.json` (con el binario, reinstalarlo con el tag nuevo). Para desarrollo, una entrada aparte `episteme-dev` en el mismo `.mcp.json` (y en `enabledMcpjsonServers`) que no fija versión: `"command": "uv", "args": ["run", "--directory", "<ruta del clone>", "episteme", "--project", "fabrik"]`.
 
