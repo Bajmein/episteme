@@ -4,6 +4,8 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+## [0.36.0] - 2026-12-04
+
 ### Añadido
 
 - Hook `SessionStart` del plugin (`work-state.py`): al empezar, retomar, tras `/clear` y tras `/compact`, da a Claude el estado del trabajo (rama, ramas sin mezclar, worktrees, último tag, «Sin publicar» del CHANGELOG y, con `gh`, PR e issues abiertos). El módulo `session-brief` de `/episteme:scaffold` deja de traerlo y se queda con el mapa de módulos y el índice de reglas (#149).
@@ -618,7 +620,8 @@ Sin tag propio: salió dentro de `v0.3.3`.
 - Tools `search`, `read` y `links`; `remember` y `revise` con validación del esquema; `review` y `context`; los tools para hooks.
 - `scripts/migrate_omega.py` para migrar un export de OMEGA.
 
-[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.35.0...HEAD
+[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.36.0...HEAD
+[0.36.0]: https://github.com/Bajmein/episteme/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/Bajmein/episteme/compare/v0.34.0...v0.35.0
 [0.34.0]: https://github.com/Bajmein/episteme/compare/v0.33.0...v0.34.0
 [0.33.0]: https://github.com/Bajmein/episteme/compare/v0.32.0...v0.33.0
