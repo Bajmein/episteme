@@ -247,12 +247,13 @@ def is_subagent(agent_id: str | None) -> bool:
     return bool(agent_id) and not _PLACEHOLDER.fullmatch(agent_id or "")
 
 
-def _own_session(session: str | None) -> bool:
-    """A usable session id that is not, for a Claude hook, another than the one this process fixed.
+def _own_session(call: HookCall) -> bool:
+    """A main-agent hook with a usable session id that is this process's own.
 
-    The session id is write-once (``session.track_ids``): a hook naming another is not this one.
+    The session id is write-once (``session.track_ids``): a Claude hook naming another is not.
     """
-    if not session or not _SAFE_ID.fullmatch(session):
+    session = call.session
+    if is_subagent(call.agent_id) or not session or not _SAFE_ID.fullmatch(session):
         return False
     held = sessions.IDS.get("session")
     if not held or held == session:
@@ -262,7 +263,7 @@ def _own_session(session: str | None) -> bool:
 
 def _hook_identity(engine: Engine, store: Store | None, call: HookCall) -> Identity | None:
     """Who the hook speaks for, or ``None`` when messaging has nothing to do here."""
-    if store is None or is_subagent(call.agent_id) or not _own_session(call.session):
+    if store is None or not _own_session(call):
         return None
     project = engine.project or engine.need_project(call.project)  # same one the tool uses
     allowed = engine.vault.config.messages.projects

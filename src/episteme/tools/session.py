@@ -92,6 +92,12 @@ class _Hook(NamedTuple):
     event: str | None = None
 
 
+def _track_ids(hook: _Hook, project_dir: str | None) -> None:
+    """Keep the ids a hook passed; only a ``/clear`` lets the session id change."""
+    sessions.release_session(hook.event, hook.source)
+    sessions.track_ids(hook.event, hook.session, hook.transcript, project_dir)
+
+
 class _Args:
     """Arguments of a session call shared by the actions."""
 
@@ -166,8 +172,8 @@ def _register_session(server: MCPServer, engine: Engine) -> None:
         to launch the episteme:extractor agent, when [session] extract is on.
         """
         hookmode.check(hook_event)
-        sessions.release_session(hook_event, source)
-        sessions.track_ids(hook_event, session, transcript, project_dir)
+        hook = _Hook(summary, transcript, source, session, hook_event)
+        _track_ids(hook, project_dir)
         # An agent call passes no project_dir: the worktree a hook of this session passed.
         project_dir = project_dir or sessions.IDS.get("project_dir")
         if action not in ACTIONS:
@@ -178,7 +184,6 @@ def _register_session(server: MCPServer, engine: Engine) -> None:
             return _reply(hook_event, sessions.end(transcript, reason))
         sid = session or sessions.IDS.get("session")
         save = sessions.SaveArgs(title, body, note, files, origin, sid, plan, until)
-        hook = _Hook(summary, transcript, source, session, hook_event)
         with engine.session():
             return _run(_Args(engine, project, project_dir), action, save, hook)
 
