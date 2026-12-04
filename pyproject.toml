@@ -98,9 +98,10 @@ paths = ["src", "scripts", "tests", "plugin", "plugin-docs"]
 # do_GET and log_message are http.server hooks (tests/test_docs_check.py); ignore_aliases is a
 # yaml.SafeDumper hook (markdown._FrontmatterDumper); trigger is a session tool parameter kept
 # (and ignored) since 0.18 so hooks installed before still validate.
+# _claude_config is an autouse pytest fixture (tests that start the server with a transcript root).
 ignore_names = [
     "row_factory", "anyio_backend", "pytestmark", "do_GET", "log_message", "ignore_aliases",
-    "trigger",
+    "trigger", "_claude_config",
 ]
 
 [tool.coverage.run]
