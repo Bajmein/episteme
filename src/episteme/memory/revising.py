@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
@@ -182,6 +183,27 @@ def revise(
     by: str | None = None,
     value: str | None = None,
 ) -> dict[str, Any]:
+    args = ReviseArgs(action, old, new, text, heading, fields, by, value)
+    rel, mode = _check_action(engine, note, action)
+    return _apply_locked(engine, rel, mode, args)
+
+
+@dataclass(frozen=True)
+class ReviseArgs:
+    """The action of a ``revise`` call and its arguments."""
+
+    action: str
+    old: str | None = None
+    new: str | None = None
+    text: str | None = None
+    heading: str | None = None
+    fields: dict[str, Any] | None = None
+    by: str | None = None
+    value: str | None = None
+
+
+def _check_action(engine: Engine, note: str, action: str) -> tuple[str, str]:
+    """Resolve ``note`` and check that ``action`` may change it; return its path and mode."""
     if action not in ACTIONS:
         raise invalid(f"action must be one of {', '.join(ACTIONS)}, got {action!r}.")
     rel = engine.resolve_note(note)
@@ -189,14 +211,17 @@ def revise(
     _reject_tool_zone(rel, mode)
     if action in MEMORY_ACTIONS and mode != MEMORY:
         raise invalid(f'action "{action}" only applies to memories, and {rel} is not one.')
+    return rel, mode
+
+
+def _apply_locked(engine: Engine, rel: str, mode: str, args: ReviseArgs) -> dict[str, Any]:
+    """Apply ``args`` under the write lock, retrying while another writer changes ``rel``."""
     for _ in range(REVISE_ATTEMPTS):
         try:
             # The lock serialises episteme processes; the freshness check in NoteFile.save
             # still catches writers that do not take it (Obsidian, an editor).
             with engine.vault.write_lock():
-                return _apply(
-                    engine, rel, mode, action, old, new, text, heading, fields, by, value
-                )
+                return _apply(engine, rel, mode, args)
         except StaleNote:
             continue  # another writer changed the file: re-read it and apply the action again
     raise invalid(
@@ -204,37 +229,25 @@ def revise(
     )
 
 
-def _apply(
-    engine: Engine,
-    rel: str,
-    mode: str,
-    action: str,
-    old: str | None,
-    new: str | None,
-    text: str | None,
-    heading: str | None,
-    fields: dict[str, Any] | None,
-    by: str | None,
-    value: str | None,
-) -> dict[str, Any]:
-    """Read ``rel`` fresh, apply ``action`` and save; ``StaleNote`` if it changed meanwhile."""
+def _apply(engine: Engine, rel: str, mode: str, args: ReviseArgs) -> dict[str, Any]:
+    """Read ``rel`` fresh, apply the action and save; ``StaleNote`` if it changed meanwhile."""
     nf = NoteFile(engine, rel)
-    result: dict[str, Any] = {"path": rel, "action": action, "changed": []}
+    result: dict[str, Any] = {"path": rel, "action": args.action, "changed": []}
 
-    match action:
+    match args.action:
         case "edit":
-            result["changed"] = _edit(nf, old, new)
+            result["changed"] = _edit(nf, args.old, args.new)
         case "append":
-            result["changed"] = _append_text(nf, text, heading)
+            result["changed"] = _append_text(nf, args.text, args.heading)
         case "set":
-            result["changed"], moved = _set(engine, nf, fields, mode == MEMORY)
+            result["changed"], moved = _set(engine, nf, args.fields, mode == MEMORY)
             if moved != rel:  # _move_memory already saved it at the new path
                 return {**result, "path": moved, "moved_from": rel}
         case "supersede":
-            result["changed"], result["by"] = _supersede(engine, nf, by)
+            result["changed"], result["by"] = _supersede(engine, nf, args.by)
             return result  # both notes are already saved
         case "feedback":
-            result["changed"] = _feedback(nf, value)
+            result["changed"] = _feedback(nf, args.value)
         case "archive":
             result["changed"] = _archive(nf)
         case "dismiss":
