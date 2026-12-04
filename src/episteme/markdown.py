@@ -559,10 +559,19 @@ def memory_description(description: str | None, body: str | None) -> str:
     return stored or first_sentence(body or "")
 
 
+def _drop_dangling_joiner(s: str) -> str:
+    """Drop a trailing zero-width joiner that a cut left in the middle of an emoji.
+
+    Variation selectors stay: one at the end follows its base emoji or the joiner
+    just dropped, so it is never orphaned.
+    """
+    return s.rstrip("‍")
+
+
 def clip(text: str, limit: int) -> str:
     if len(text) <= limit:
         return text
-    return text[: limit - 1].rstrip() + "…"
+    return _drop_dangling_joiner(text[: limit - 1].rstrip()) + "…"
 
 
 def clip_at_newline(text: str, limit: int) -> str:
@@ -570,7 +579,7 @@ def clip_at_newline(text: str, limit: int) -> str:
     if len(text) <= limit:
         return text
     cut = text.rfind("\n", 0, limit + 1)
-    return text[: cut if cut > 0 else limit]
+    return _drop_dangling_joiner(text[: cut if cut > 0 else limit])
 
 
 def clip_with_mark(text: str, limit: int, mark: str) -> str:

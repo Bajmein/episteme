@@ -7,6 +7,7 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 ### Corregido
 
 - `transcript_digest.py`: un plan aprobado con «Yes, clear context» (un `ExitPlanMode` rechazado más la interrupción al final del transcript) sale como una sola línea neutra y no como un rechazo; el extractor no lo guarda en «Lo que no funcionó».
+- Los recortes de texto (`clip`, `clip_at_newline`) ya no dejan un unión de ancho cero (ZWJ) colgando al cortar una secuencia de emojis como `👩‍💻`; y la descripción del parámetro `source` del hook SessionStart ahora nombra también `resume`.
 
 ## [0.38.0] - 2026-12-04
 
