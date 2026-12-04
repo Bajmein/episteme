@@ -3,4 +3,4 @@
 from importlib.metadata import version
 
 # Read from the installed package, so pyproject.toml stays the only place that sets it.
-__version__ = version("episteme")
+__version__ = version("episteme-memory")

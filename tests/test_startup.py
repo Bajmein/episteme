@@ -78,7 +78,7 @@ async def test_starts_with_valid_vault(vault: Path) -> None:
 
 
 def test_package_version_comes_from_the_installed_metadata() -> None:
-    assert episteme.__version__ == metadata.version("episteme")
+    assert episteme.__version__ == metadata.version("episteme-memory")
 
 
 @pytest.mark.anyio
@@ -87,7 +87,7 @@ async def test_server_reports_the_package_version_on_initialize(vault: Path) -> 
         server_info = client.session.server_info
 
     assert server_info is not None
-    assert server_info.version == metadata.version("episteme")
+    assert server_info.version == metadata.version("episteme-memory")
 
 
 def test_default_toml_session_block_uncommented_loads_the_defaults(tmp_path: Path) -> None:
