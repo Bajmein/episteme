@@ -14,7 +14,7 @@ episteme guarda una **copia de cada plan** de plan mode de Claude Code. El agent
 
 - En `planes/<proyecto>/<slug>.md` del vault, fuera de `memory/`. `planes/` es una zona con modo `plan`; si `episteme.toml` no declara ninguna de ese modo, se añade sola (ver [Configuración](configuracion.md)).
 - Solo la escribe el tool `plan`. `revise` responde `read_only_zone: <ruta> is in a plan zone. Use plan.` y `remember` tampoco escribe ahí.
-- **Una nota por slug.** El slug es el nombre del archivo del plan sin `.md` (`plan-azul-feliz`), si son letras, dígitos, `.`, `_` o `-` (hasta 80, empezando por letra o dígito); si no, los 12 primeros caracteres del sha1 de la ruta. Si el plan se rechaza y se revisa, el `ExitPlanMode` siguiente reescribe la misma nota; si el texto cambió, antes guarda la versión anterior como `<slug>-<AAAAMMDDTHHMMSS>.md` (la hora de su `saved_at`, con `-2`, `-3`… si ya existe) con `status: archived`, así que ninguna versión se pierde. No hay estado «aprobado» ni «rechazado».
+- **Una nota por slug.** El slug es el nombre del archivo del plan sin `.md` (`plan-azul-feliz`), si son letras, dígitos, `.`, `_` o `-` (hasta 80, empezando por letra o dígito); si no, los 12 primeros caracteres del sha1 de la ruta. Si el plan se rechaza y se revisa, el `ExitPlanMode` siguiente reescribe la misma nota; si el texto cambió, antes guarda la versión anterior como `<slug>-<AAAAMMDDTHHMMSS>.md` (la hora de su `saved_at` o, si no lo tiene, solo la fecha de `created` (`AAAAMMDD`), con `-2`, `-3`… si ya existe) con `status: archived`, así que ninguna versión se pierde. No hay estado «aprobado» ni «rechazado».
 - El frontmatter:
 
   | Clave | Valor |

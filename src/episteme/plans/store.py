@@ -37,6 +37,7 @@ PATH_MAX = 4096  # characters of planFilePath kept as source_path
 HASH_CHARS = 12  # sha1 characters of the path when its basename is not a usable slug
 CURRENT_MAX = 64  # (project, worktree) pairs one process remembers
 SLUG_MAX = 80  # characters of a slug, as SLUG allows
+STAMP_MAX = 15  # characters of the stamp of an archived copy: AAAAMMDDTHHMMSS
 CUT_MARK = f"\n\n[episteme: plan cut at {PLAN_MAX:,} characters]"
 
 SLUG = re.compile(NOT_RESERVED + r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}")  # no Windows device name
@@ -240,6 +241,11 @@ def _plan_meta(
     return {k: v for k, v in meta.items() if v is not None}
 
 
+def _stamp_of(value: Any) -> str:
+    """The digits and ``T`` of ``value``, at most ``AAAAMMDDTHHMMSS``; "" without any."""
+    return re.sub(r"[^0-9T]", "", str(value or ""))[:STAMP_MAX]
+
+
 def _stamped(slug: str, stamp: str) -> str:
     """``<slug>-<stamp>`` with ``slug`` cut so that the whole fits ``SLUG_MAX``."""
     return f"{slug[: SLUG_MAX - 1 - len(stamp)]}-{stamp}"
@@ -247,7 +253,7 @@ def _stamped(slug: str, stamp: str) -> str:
 
 def _archived_rel(engine: Engine, copy: _Copy, old: dict[str, Any]) -> str:
     """A free ``<slug>-<stamp>[-n].md`` next to ``copy`` for its previous text; a valid slug."""
-    stamp = re.sub(r"[^0-9T]", "", str(old.get("saved_at") or old.get("created") or now()))
+    stamp = _stamp_of(old.get("saved_at") or old.get("created")) or _stamp_of(now())
     folder_rel = copy.rel.rsplit("/", 1)[0]
     n = 1
     name = _stamped(copy.slug, stamp)

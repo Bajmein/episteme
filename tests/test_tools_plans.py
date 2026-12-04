@@ -124,6 +124,24 @@ async def test_archived_name_of_a_long_slug_is_a_valid_slug(vault: Path) -> None
     assert len(archived[0]) == 80 and SLUG.fullmatch(archived[0])
 
 
+@pytest.mark.parametrize("saved_at", ["9" * 90, "abc"])
+async def test_a_hand_edited_saved_at_still_archives_under_a_valid_name(
+    vault: Path, saved_at: str
+) -> None:
+    current = vault / "planes/fabrik/plan-azul.md"
+    async with mcp_client(vault) as c:
+        await c.ok("plan", action="save", plan=PLAN, plan_path=PATH_A)
+        text = current.read_text(encoding="utf-8")
+        old = f"saved_at: '{_fm(current)['saved_at']}'"
+        assert old in text, text
+        current.write_text(text.replace(old, f"saved_at: '{saved_at}'"), encoding="utf-8")
+        await _hook_save(c, PLAN + "3. Nuevo.\n", PATH_A)
+
+    assert "Nuevo" in current.read_text(encoding="utf-8")
+    archived = [p.stem for p in (vault / "planes/fabrik").glob("plan-azul-*.md")]
+    assert len(archived) == 1 and SLUG.fullmatch(archived[0]), archived
+
+
 async def test_hook_save_keeps_a_plan_with_the_cut_mark_of_show(vault: Path) -> None:
     async with mcp_client(vault) as c:
         out = await _hook_save(c, PLAN + SHOWN_CUT_MARK, PATH_A)
