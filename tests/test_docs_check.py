@@ -55,9 +55,19 @@ class _Handler(BaseHTTPRequestHandler):
     llms = ""
 
     def do_GET(self) -> None:
-        status, text = (200, self.llms) if self.path == "/llms.txt" else PAGES.get(
-            self.path, (404, "")
-        )
+        if self.path.startswith("/redirect"):
+            self.send_response(302)
+            target = self.path.removeprefix("/redirect?to=")
+            self.send_header("Location", target)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if self.path == "/auth":
+            status, text = 200, self.headers.get("Authorization") or "none"
+        else:
+            status, text = (200, self.llms) if self.path == "/llms.txt" else PAGES.get(
+                self.path, (404, "")
+            )
         data = text.encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Length", str(len(data)))
@@ -69,7 +79,8 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 @pytest.fixture
-def base() -> Iterator[str]:
+def base(check: ModuleType, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
+    monkeypatch.setattr(check, "_ALLOW_PRIVATE", True)
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     url = f"http://127.0.0.1:{server.server_address[1]}"
     _Handler.llms = (
@@ -89,6 +100,38 @@ def test_body_hash_matches_the_server(check: ModuleType) -> None:
     for text in ("# A\r\n\r\nb\r\n", "\n\n# A\n", "x", "a\rb\n"):
         assert check.body_hash(text) == body_hash(text)
     assert check.HASH_LEN == HASH_LEN
+
+
+@pytest.mark.parametrize(
+    "url", ["http://127.0.0.1/x", "http://10.0.0.1/x", "http://169.254.169.254/x", "http://[::1]/x"]
+)
+def test_fetch_refuses_a_non_global_address(check: ModuleType, url: str) -> None:
+    result = check.fetch(url)
+
+    assert result.status is None
+    assert result.error == check.PRIVATE_ERROR
+
+
+def test_fetch_refuses_a_redirect_to_a_non_global_address(
+    check: ModuleType, base: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(check, "_allowed", lambda url: "127.0.0.1" in url)
+
+    result = check.fetch(f"{base}/redirect?to=http://10.0.0.1/docs/same.md")
+
+    assert result.text is None
+    assert result.error == "HTTP 302"
+
+
+def test_redirect_to_another_origin_drops_authorization(check: ModuleType, base: str) -> None:
+    other = base.replace("127.0.0.1", "localhost")
+    auth = {"Authorization": "Bearer secret"}
+
+    same = check.fetch(f"{base}/redirect?to={base}/auth", auth)
+    moved = check.fetch(f"{base}/redirect?to={other}/auth", auth)
+
+    assert same.text == "Bearer secret"
+    assert moved.text == "none"
 
 
 # @CodeScene(disable:"Excess Number of Function Arguments")

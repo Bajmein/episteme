@@ -4,6 +4,11 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+### Seguridad
+
+- `docs_check.py` (`/episteme-docs:docs`) solo descarga de direcciones públicas: rechaza las de loopback, red local o enlace local, también tras una redirección, y no reenvía la cabecera `Authorization` (la `CONTEXT7_API_KEY`) a otro origen.
+- El hook `python-serena.py` de `/episteme:scaffold` guarda su estado en `~/.cache/claude-python-serena/` (carpeta 0700), con el hash del id de la sesión como nombre, en vez de en la carpeta temporal compartida.
+
 ## [0.37.0] - 2026-12-04
 
 ### Añadido

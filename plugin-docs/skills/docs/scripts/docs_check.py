@@ -19,9 +19,11 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import ipaddress
 import json
 import os
 import re
+import socket
 import sys
 import time
 import urllib.error
@@ -43,6 +45,9 @@ GONE_STATUSES = (404, 410)
 CONTEXT7_SEARCH = "https://context7.com/api/v2/libs/search"
 URL_RE = re.compile(r"https?://[^\s)\]>\"'`]+")
 SCHEMES = ("http", "https")
+SCHEME_ERROR = "not an http(s) URL"
+PRIVATE_ERROR = "not a public address"
+_ALLOW_PRIVATE = False  # the tests set it to reach their loopback server
 INBOX_FILE_RE = re.compile(rf"[0-9a-f]{{{HASH_LEN}}}\.md")
 HTML_ERROR = "HTML instead of Markdown"
 JSON_ERROR = "JSON instead of Markdown"
@@ -78,14 +83,38 @@ def page_body(text: str) -> str:
     return text[match.end() :].lstrip("\n") if match else text
 
 
+def _allowed(url: str) -> bool:
+    """True when every address the URL's host resolves to is global (no loopback, LAN,
+    link-local or metadata address). Known limit: DNS rebinding between this check and the
+    connection urllib makes is not prevented."""
+    if _ALLOW_PRIVATE:
+        return True
+    parts = urllib.parse.urlsplit(url)
+    try:
+        infos = socket.getaddrinfo(parts.hostname, parts.port, proto=socket.IPPROTO_TCP)
+        return bool(infos) and all(ipaddress.ip_address(i[4][0]).is_global for i in infos)
+    except (OSError, ValueError, UnicodeError):
+        return False
+
+
+def _origin(url: str) -> tuple[str, str | None, int | None]:
+    parts = urllib.parse.urlsplit(url)
+    return parts.scheme, parts.hostname, parts.port or (443 if parts.scheme == "https" else 80)
+
+
 class _HttpOnlyRedirects(urllib.request.HTTPRedirectHandler):
-    """Follow redirects only to http(s) URLs."""
+    """Follow redirects only to global http(s) URLs; drop Authorization on a change of origin."""
 
     # @CodeScene(disable:"Excess Number of Function Arguments")
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
         if urllib.parse.urlsplit(newurl).scheme not in SCHEMES:
             raise urllib.error.HTTPError(newurl, code, "redirect to a non-http URL", headers, fp)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        if not _allowed(newurl):
+            raise urllib.error.HTTPError(newurl, code, PRIVATE_ERROR, headers, fp)
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and _origin(newurl) != _origin(req.full_url):
+            new.remove_header("Authorization")
+        return new
 
 
 _OPENER = urllib.request.build_opener(_HttpOnlyRedirects)
@@ -103,7 +132,9 @@ class Fetched:
 def _request(url: str, headers: dict[str, str] | None = None) -> Fetched:
     """One GET of an http(s) URL, without retries."""
     if urllib.parse.urlsplit(url).scheme not in SCHEMES:
-        return Fetched(url, None, error="not an http(s) URL")
+        return Fetched(url, None, error=SCHEME_ERROR)
+    if not _allowed(url):
+        return Fetched(url, None, error=PRIVATE_ERROR)
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})})
     try:
         # The scheme is checked above and _OPENER refuses redirects to other schemes.
@@ -128,7 +159,7 @@ def fetch(url: str, headers: dict[str, str] | None = None) -> Fetched:
     """GET with up to ``RETRIES`` retries on a network error or a 5xx."""
     result = _request(url, headers)
     for attempt in range(RETRIES):
-        if not _retryable(result) or result.error == "not an http(s) URL":
+        if not _retryable(result) or result.error in (SCHEME_ERROR, PRIVATE_ERROR):
             break
         time.sleep(RETRY_DELAY * (attempt + 1))
         result = _request(url, headers)

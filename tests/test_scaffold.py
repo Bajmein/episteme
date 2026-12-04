@@ -8,6 +8,7 @@ import re
 import runpy
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -195,6 +196,25 @@ def test_hooks_start_with_no_input(hook: str, tmp_path: Path) -> None:
 
 def _hook_module() -> dict:
     return runpy.run_path(str(HOOKS / "python-serena.py"), run_name="python_serena_template")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permissions and HOME")
+def test_python_serena_state_stays_in_its_cache_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home, tmp = tmp_path / "home", tmp_path / "tmp"
+    tmp.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp))
+    first_time = _hook_module()["first_time"]
+
+    assert first_time("../../escape", "k") is True
+    assert first_time("../../escape", "k") is False
+
+    state_dir = home / ".cache" / "claude-python-serena"
+    written = [p for p in tmp_path.rglob("*") if p.is_file()]
+    assert written and all(p.parent == state_dir for p in written)
+    assert state_dir.stat().st_mode & 0o777 == 0o700
 
 
 def _call(tool: str, **tool_input: str) -> dict:

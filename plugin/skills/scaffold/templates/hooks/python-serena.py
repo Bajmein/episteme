@@ -22,11 +22,11 @@ Any error exits 0 without output: the hook never gets in the way of a tool call.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess  # nosec B404
 import sys
-import tempfile
 from pathlib import Path
 
 PY_SUFFIXES = (".py", ".pyi")
@@ -86,11 +86,13 @@ def relative(path: str, root: Path) -> str | None:
 
 
 def first_time(session: str, key: str) -> bool:
-    """True the first time `key` is seen in this session (state in the temp dir)."""
-    user = getattr(os, "getuid", lambda: os.environ.get("USERNAME", "user"))()
-    state_dir = Path(tempfile.gettempdir()) / f"claude-python-serena-{user}"
+    """True the first time `key` is seen in this session (state in ~/.cache, one file per
+    session named by the hash of its id)."""
+    state_dir = Path.home() / ".cache" / "claude-python-serena"
     state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    state = state_dir / f"{session or 'no-session'}.json"
+    state_dir.chmod(0o700)
+    name = hashlib.sha256((session or "no-session").encode("utf-8")).hexdigest()
+    state = state_dir / f"{name}.json"
     try:
         seen = set(json.loads(state.read_text(encoding="utf-8")))
     except (OSError, ValueError):
