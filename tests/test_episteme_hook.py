@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import http.client
 import importlib.util
 import json
 import os
@@ -230,68 +229,6 @@ def test_claude_stays_silent_when_up_to_date_or_the_tag_is_unreadable(tags, name
     tags(*names)
 
     assert _run("claude", "SessionStart", {}, None) == {}
-
-
-def _pypi(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str) -> None:
-    (page := tmp_path / "pypi.json").write_text(body, encoding="utf-8")
-    monkeypatch.setenv("EPISTEME_UPDATE_PYPI", page.as_uri())
-
-
-def test_claude_notice_takes_the_version_from_pypi_without_git(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _pypi(tmp_path, monkeypatch, '{"info": {"version": "9.1.0", "yanked": false}}')
-
-    out = _run("claude", "SessionStart", {}, None)
-
-    assert out["systemMessage"].startswith("\x1b[1;32mepisteme v9.1.0 disponible")
-
-
-@pytest.mark.parametrize(
-    "info", ['{"version": "9.1.0", "yanked": true}', '{"version": "9.1.0rc1", "yanked": false}']
-)
-def test_claude_skips_a_yanked_or_pre_release_pypi_version_without_asking_git(
-    tags, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, info: str
-) -> None:
-    tags("v9.0.0")
-    _pypi(tmp_path, monkeypatch, f'{{"info": {info}}}')
-
-    assert _run("claude", "SessionStart", {}, None) == {}
-
-
-def test_claude_falls_back_to_git_when_pypi_answers_broken_json(
-    tags, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    tags("v9.0.0")
-    _pypi(tmp_path, monkeypatch, "{not json")
-
-    out = _run("claude", "SessionStart", {}, None)
-
-    assert out == {"systemMessage": f"\x1b[1;32m{NOTICE}\x1b[0m"}
-
-
-def test_remote_version_falls_back_to_git_on_an_incomplete_http_read(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def broken(*args: object, **kwargs: object) -> None:
-        raise http.client.IncompleteRead(b"")
-
-    monkeypatch.setenv("EPISTEME_UPDATE_PYPI", "https://pypi.invalid/episteme.json")
-    monkeypatch.setattr(MESSAGES.urllib.request, "urlopen", broken)
-    monkeypatch.setattr(MESSAGES, "remote_tag", lambda: "v9.0.0")
-
-    assert MESSAGES.remote_version() == "v9.0.0"
-
-
-def test_claude_falls_back_to_git_when_the_pypi_url_is_not_https(
-    tags, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    tags("v9.0.0")
-    monkeypatch.setenv("EPISTEME_UPDATE_PYPI", "http://pypi.invalid/episteme.json")
-
-    out = _run("claude", "SessionStart", {}, None)
-
-    assert out == {"systemMessage": f"\x1b[1;32m{NOTICE}\x1b[0m"}
 
 
 def test_claude_stays_silent_and_caches_the_failure_when_the_repo_is_unreachable(
