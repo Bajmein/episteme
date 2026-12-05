@@ -4,6 +4,10 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+### Cambiado
+
+- El aviso de versión nueva al abrir la sesión toma la versión de PyPI (`episteme-memory`, sin pre-releases ni versiones retiradas) y solo si PyPI no responde mira los tags `v*` del repo con `git ls-remote`. `EPISTEME_UPDATE_PYPI` cambia la URL de PyPI (`https` o `file`).
+
 ## [0.41.0] - 2026-12-05
 
 ### Añadido

@@ -170,9 +170,9 @@ def _capture_run(monkeypatch: pytest.MonkeyPatch, module, returncode: int = 0) -
 def test_remote_tag_runs_git_without_fsmonitor_or_system_config(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls = _capture_run(monkeypatch, HOOK)
+    calls = _capture_run(monkeypatch, MESSAGES)
 
-    HOOK.remote_tag()
+    MESSAGES.remote_tag()
 
     command, env = calls[0]
     assert command[:3] == ["git", "-c", "core.fsmonitor=false"]
@@ -189,9 +189,9 @@ def test_remote_tag_runs_git_outside_the_repo_with_no_repo_config(
         seen.append(kwargs)
         return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
 
-    monkeypatch.setattr(HOOK.subprocess, "run", fake)
+    monkeypatch.setattr(MESSAGES.subprocess, "run", fake)
 
-    HOOK.remote_tag()
+    MESSAGES.remote_tag()
 
     assert Path(seen[0]["cwd"]) != tmp_path
     assert seen[0]["env"]["GIT_DIR"] == os.devnull
@@ -220,11 +220,11 @@ def test_remote_tag_is_isolated_from_the_repo_git_config(
         seen.append(command)
         return real(command, **kwargs)
 
-    monkeypatch.setattr(HOOK.subprocess, "run", spy)
+    monkeypatch.setattr(MESSAGES.subprocess, "run", spy)
     monkeypatch.delenv("EPISTEME_UPDATE_REPO", raising=False)
-    monkeypatch.setattr(HOOK, "UPDATE_REPOS", ("https://127.0.0.1:9/episteme",))
+    monkeypatch.setattr(MESSAGES, "UPDATE_REPOS", ("https://127.0.0.1:9/episteme",))
 
-    HOOK.remote_tag()
+    MESSAGES.remote_tag()
 
     assert not marker.exists()
     assert seen[0][-3:-1] == ["--", "https://127.0.0.1:9/episteme"]

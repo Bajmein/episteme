@@ -44,6 +44,7 @@ def _no_network(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """No test reaches GitHub or the real cache: a missing repo and a cache in tmp_path."""
     monkeypatch.setenv("EPISTEME_UPDATE_REPO", str(tmp_path / "missing-repo"))
     monkeypatch.setenv("EPISTEME_UPDATE_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setenv("EPISTEME_UPDATE_PYPI", (tmp_path / "missing.json").as_uri())  # git
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))  # agy's budget marks
     monkeypatch.setenv("EPISTEME_HOOK_COMMANDS", sys.executable)  # the test server's command
     for name in ("EPISTEME_UPDATE_HINT", "NO_COLOR"):
@@ -228,6 +229,55 @@ def test_claude_stays_silent_when_up_to_date_or_the_tag_is_unreadable(tags, name
     tags(*names)
 
     assert _run("claude", "SessionStart", {}, None) == {}
+
+
+def _pypi(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str) -> None:
+    (page := tmp_path / "pypi.json").write_text(body, encoding="utf-8")
+    monkeypatch.setenv("EPISTEME_UPDATE_PYPI", page.as_uri())
+
+
+def test_claude_notice_takes_the_version_from_pypi_without_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _pypi(tmp_path, monkeypatch, '{"info": {"version": "9.1.0", "yanked": false}}')
+
+    out = _run("claude", "SessionStart", {}, None)
+
+    assert out["systemMessage"].startswith("\x1b[1;32mepisteme v9.1.0 disponible")
+
+
+@pytest.mark.parametrize(
+    "info", ['{"version": "9.1.0", "yanked": true}', '{"version": "9.1.0rc1", "yanked": false}']
+)
+def test_claude_skips_a_yanked_or_pre_release_pypi_version_without_asking_git(
+    tags, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, info: str
+) -> None:
+    tags("v9.0.0")
+    _pypi(tmp_path, monkeypatch, f'{{"info": {info}}}')
+
+    assert _run("claude", "SessionStart", {}, None) == {}
+
+
+def test_claude_falls_back_to_git_when_pypi_answers_broken_json(
+    tags, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tags("v9.0.0")
+    _pypi(tmp_path, monkeypatch, "{not json")
+
+    out = _run("claude", "SessionStart", {}, None)
+
+    assert out == {"systemMessage": f"\x1b[1;32m{NOTICE}\x1b[0m"}
+
+
+def test_claude_falls_back_to_git_when_the_pypi_url_is_not_https(
+    tags, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tags("v9.0.0")
+    monkeypatch.setenv("EPISTEME_UPDATE_PYPI", "http://pypi.invalid/episteme.json")
+
+    out = _run("claude", "SessionStart", {}, None)
+
+    assert out == {"systemMessage": f"\x1b[1;32m{NOTICE}\x1b[0m"}
 
 
 def test_claude_stays_silent_and_caches_the_failure_when_the_repo_is_unreachable(
