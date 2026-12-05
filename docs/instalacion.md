@@ -154,7 +154,7 @@ GitHub Copilot CLI usa episteme con su propia config de proyecto, que solo carga
    - si `.mcp.json` ya trae `episteme` (el registro de `/episteme:setup`), Copilot lo usa tal cual y no hace nada más;
    - si no lo trae y git no lo versiona, le añade `episteme` (`"type": "stdio"`, mismo `command` y `args`);
    - si está versionado, no lo toca (llevaría rutas de la máquina al repo) y avisa de que Copilot no verá `episteme`.
-3. Copia `plugin/hooks/episteme-hook.py` y `plugin/hooks/episteme-messages.py` a `<proyecto>/.github/hooks/` y `plugin/skills/copilot/episteme.json` a `<proyecto>/.github/hooks/episteme.json`, con `sessionStart`, `userPromptSubmitted`, `postToolUse` y `agentStop` (`uv run --no-config --quiet --script "$COPILOT_PROJECT_DIR/.github/hooks/episteme-hook.py" --client copilot --event <evento>`).
+3. Copia `plugin/hooks/episteme-hook.py` y `plugin/hooks/episteme-messages.py` a `<proyecto>/.github/hooks/` y `plugin/skills/copilot/episteme.json` a `<proyecto>/.github/hooks/episteme.json`, con `sessionStart`, `userPromptSubmitted`, `postToolUse`, `agentStop` y `sessionEnd` (`uv run --no-config --quiet --script "$COPILOT_PROJECT_DIR/.github/hooks/episteme-hook.py" --client copilot --event <evento>`).
 4. Escribe la regla `<proyecto>/.github/instructions/episteme.instructions.md` (`applyTo: "**"` y el cuerpo de `plugin/rules/AGENTS.md`).
 5. Pregunta si añadir esos archivos a `.git/info/exclude`.
 6. Lo comprueba con `copilot mcp list`; en una sesión de Copilot, `/env` lista el hook y el primer mensaje trae «episteme · welcome». El primer uso pide aprobar `episteme(*)`.

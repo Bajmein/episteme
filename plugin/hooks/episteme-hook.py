@@ -626,15 +626,25 @@ def run(client: str, event: str, data: dict[str, Any]) -> tuple[dict[str, Any], 
         lines = (update_notice(plugin_version()), project_sync(data))
         return {}, "\n".join(line for line in lines if line)
     root = project_root(client, data)
+    event = data.get("hookEventName") or event
+    if client == "copilot" and event == "sessionEnd":
+        return _leave(root, data), ""
     params = server_params(client, root) if root else None
     if not params:
         return {}, ""
-    event = data.get("hookEventName") or event
     module = messages()
     if event == STOP_EVENTS[client]:  # agy's Stop or Copilot's agentStop
         return (_stop(module, client, params, data) if module else {}), ""
     inbox = _inbox(module, client, event, data)
     return _answer(client, params, arguments(client, event, data), inbox)
+
+
+def _leave(root: Path | None, data: dict[str, Any]) -> dict[str, Any]:
+    """Copilot's ``sessionEnd``: mark the session as gone, without the server."""
+    module = messages()
+    if module and root:
+        module.leave_copilot(data, module.messages_db(root, CONFIG["copilot"]))
+    return {}
 
 
 def _inbox(

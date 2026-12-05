@@ -231,6 +231,27 @@ def test_stop_waiter_wakes_the_idle_model_with_a_four_hour_timeout() -> None:
     assert stop["command"].endswith("episteme-hook.py\" --client claude --event Stop --wait")
 
 
+def test_session_end_marks_the_exit_with_a_command_hook() -> None:
+    hooks = _json(PLUGIN / "hooks" / "hooks.json")
+
+    [group] = hooks["hooks"]["SessionEnd"]
+    [hook] = group["hooks"]
+    assert "matcher" not in group
+    assert hook["type"] == "command" and hook["timeout"] == 5
+    assert hook["command"] == (
+        "uv run --no-config --no-project --python '>=3.14' python -I "
+        '"${CLAUDE_PLUGIN_ROOT}/hooks/episteme-messages.py"'
+    )
+
+
+def test_copilot_template_marks_the_exit_on_session_end() -> None:
+    hooks = _json(SKILLS / "copilot" / "episteme.json")["hooks"]
+
+    [entry] = hooks["sessionEnd"]
+    assert entry["timeoutSec"] == 30
+    assert entry["bash"].endswith("--client copilot --event sessionEnd")
+
+
 def test_work_state_hook_runs_on_every_session_start() -> None:
     hooks = _json(PLUGIN / "hooks" / "hooks.json")
 

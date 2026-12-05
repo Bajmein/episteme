@@ -55,7 +55,7 @@ Fusiona en ese archivo el contenido de `${CLAUDE_SKILL_DIR}/settings.json`, el `
 
 Si el proyecto se empaqueta como plugin, `"server": "episteme"` pasa a `"plugin:<plugin>:episteme"`.
 
-No añadas hooks en `SessionStart startup|resume` (Claude Code se salta ahí los `mcp_tool`) ni en `SessionEnd` con otro matcher que `clear`.
+No añadas hooks `mcp_tool` en `SessionStart startup|resume` (Claude Code se los salta) ni en `SessionEnd` con otro matcher que `clear`: al salir, el servidor ya no está (error «mcp_tool hooks are not available for the 'SessionEnd' hook event»). La salida de Claude la marca para los mensajes el hook `command` del plugin (`SessionEnd` en `plugin/hooks/hooks.json`), no esta configuración.
 
 Claude Code puede negarse a que el agente escriba su propia configuración (en modo auto, el clasificador bloquea editar `.claude/settings*.json`). Si pasa, no lo intentes por otra vía: muestra a la persona el JSON fusionado completo y pídele que lo guarde ella.
 
