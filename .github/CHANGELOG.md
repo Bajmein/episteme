@@ -4,6 +4,8 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+## [0.41.0] - 2026-12-05
+
 ### Añadido
 
 - `messages(action="send")` avisa en `warnings` cuando un destinatario dado por dirección lleva 30 minutos o más inactivo y propone sesiones más recientes de la misma cuenta y proyecto; el mensaje se envía igual. `who` muestra `idle_minutes` de cada sesión. Una sesión con su hook de espera vivo cuenta como activa.
@@ -709,7 +711,8 @@ Sin tag propio: salió dentro de `v0.3.3`.
 - Tools `search`, `read` y `links`; `remember` y `revise` con validación del esquema; `review` y `context`; los tools para hooks.
 - `scripts/migrate_omega.py` para migrar un export de OMEGA.
 
-[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.40.0...HEAD
+[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.41.0...HEAD
+[0.41.0]: https://github.com/Bajmein/episteme/compare/v0.40.0...v0.41.0
 [0.40.0]: https://github.com/Bajmein/episteme/compare/v0.39.0...v0.40.0
 [0.39.0]: https://github.com/Bajmein/episteme/compare/v0.38.0...v0.39.0
 [0.38.0]: https://github.com/Bajmein/episteme/compare/v0.37.0...v0.38.0
