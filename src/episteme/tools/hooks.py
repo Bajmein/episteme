@@ -124,6 +124,8 @@ def _register_context(server: MCPServer, engine: Engine, stores: _Stores) -> Non
         sesión": the project's reminders without due, shown once and then archived (those that
         do not fit stay for the next session). It also names, in one line, the newest active session
         state a previous session left in the worktree of project_dir, without loading it.
+        Every welcome with session also registers it for messages(action="who") when
+        [messages] is on and the project is included.
         With session, later calls add: overdue reminders every 10 messages; with prompt, up
         to 5 memories whose title, tags or keywords hold a rare word of the message or of the
         agent's last reply identifiers, from the project, its [recall] group projects (at most 2,
@@ -185,6 +187,9 @@ def _dispatch(engine: Engine, stores: _Stores, req: _Request) -> str:
     if mode == "messages":
         hook = messages_tool.HookCall(session, project, req.prompt, hook_event, req.agent_id)
         return messages_tool.deliver(engine, stores.messages, hook)
+    if mode == "welcome" and session:
+        hook = messages_tool.HookCall(session, project, req.prompt, hook_event, req.agent_id)
+        messages_tool.register_session(engine, stores.messages, hook)
     with engine.session():
         if mode == "welcome":
             call = _Call(engine, stores.upkeep, session, project, hook_event, req.project_dir)

@@ -7,6 +7,7 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 ### Añadido
 
 - `messages(action="send")` avisa en `warnings` cuando un destinatario dado por dirección lleva 30 minutos o más inactivo y propone sesiones más recientes de la misma cuenta y proyecto; el mensaje se envía igual. `who` muestra `idle_minutes` de cada sesión. Una sesión con su hook de espera vivo cuenta como activa.
+- Con `[messages]` activo, `context(mode="welcome")` con `session` registra la sesión en la base de mensajes: agy y Copilot CLI aparecen en `who` desde el `SessionStart`, no desde su primer mensaje.
 
 ## [0.40.0] - 2026-12-04
 

@@ -387,3 +387,48 @@ def test_account_comes_from_the_claude_config_dir(
         monkeypatch.setenv("CLAUDE_CONFIG_DIR", config_dir)
 
     assert claude_account() == account
+
+
+async def _welcome(client: Peer, session: str) -> str:
+    is_error, text = await client.call(
+        "context", mode="welcome", hook_event="SessionStart", session=session
+    )
+    assert not is_error, text
+    return text
+
+
+@pytest.mark.parametrize(
+    ("hook_name", "session", "prefix"),
+    [("episteme-hook-agy", "conv-agy", "agy."), ("episteme-hook-copilot", "cop-1", "copilot.")],
+)
+async def test_welcome_registers_the_session_for_who(
+    vault: Path, hook_name: str, session: str, prefix: str
+) -> None:
+    _enable(vault)
+    async with (
+        peer(vault, hook_name) as hook,
+        peer(vault, "copilot-cli", env={"COPILOT_AGENT_SESSION_ID": "cop-other"}) as other,
+    ):
+        await _welcome(hook, session)
+        sessions = (await other.ok("messages", action="who"))["sessions"]
+
+    assert [s["address"][: len(prefix)] for s in sessions] == [prefix]
+
+
+async def test_welcome_does_not_create_the_store_when_messages_are_disabled(vault: Path) -> None:
+    async with peer(vault, "episteme-hook-agy") as hook:
+        text = await _welcome(hook, "conv-agy")
+
+    assert text
+    assert not (vault / ".index" / "messages.db").exists()
+
+
+async def test_welcome_does_not_register_a_project_left_out_of_messages(vault: Path) -> None:
+    _enable(vault, 'projects = ["other"]')
+    async with peer(vault, "episteme-hook-agy") as hook:
+        await _welcome(hook, "conv-agy")
+
+    path = vault / ".index" / "messages.db"
+    if path.exists():
+        with closing(sqlite3.connect(path)) as conn:
+            assert list(conn.execute("select key from sessions")) == []
