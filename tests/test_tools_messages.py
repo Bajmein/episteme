@@ -8,6 +8,7 @@ import sqlite3
 import sys
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, closing
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -133,6 +134,25 @@ async def test_who_returns_a_full_address_others_can_send_to(vault: Path) -> Non
 
     assert you.startswith("claude-proton.fabrik.")
     assert [m["body"] for m in inbox] == ["to your address"]
+
+
+async def test_send_warns_when_the_recipient_is_idle(vault: Path) -> None:
+    _enable(vault)
+    async with peer(vault, "claude-code") as b, peer(vault, "agy-test", AGY_META) as a:
+        await b.hook("UserPromptSubmit", prompt="hi")
+        you = (await b.ok("messages", action="who"))["you"]
+        with closing(sqlite3.connect(vault / ".index" / "messages.db")) as conn, conn:
+            conn.execute(
+                "update sessions set last_seen = ? where address = ?",
+                ((datetime.now(UTC) - timedelta(hours=1)).isoformat(), you),
+            )
+        sent = await a.ok("messages", action="send", to=you, body="still there?")
+        listed = (await a.ok("messages", action="who"))["sessions"]
+
+    assert sent["recipients"] == [you]
+    assert [(w["to"], w["alternatives"]) for w in sent["warnings"]] == [(you, [])]
+    assert sent["warnings"][0]["idle_minutes"] >= 30
+    assert "idle_minutes" in listed[0]
 
 
 async def test_reply_marks_the_original_done(vault: Path) -> None:
