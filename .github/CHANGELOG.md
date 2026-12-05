@@ -10,6 +10,7 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ### Cambiado
 
+- La pista del aviso de versión nueva da el comando de `episteme-update.py` con la ruta real del plugin; las copias de agy y Copilot CLI, que no traen el script, siguen con «mira «Actualizar episteme» en /episteme:setup». `EPISTEME_UPDATE_HINT` manda sobre las dos. La sección «Actualizar episteme» de `/episteme:setup` y los docs describen el script y su orden.
 - El aviso de versión nueva al abrir la sesión toma la versión de PyPI (`episteme-memory`, sin pre-releases ni versiones retiradas) y solo si PyPI no responde mira los tags `v*` del repo con `git ls-remote`. `EPISTEME_UPDATE_PYPI` cambia la URL de PyPI (`https` o `file`).
 
 ## [0.41.0] - 2026-12-05

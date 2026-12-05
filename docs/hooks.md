@@ -152,7 +152,10 @@ Al abrir una sesión, `plugin/hooks/episteme-hook.py` compara la versión instal
 - La última versión sale de PyPI: el `info.version` de `https://pypi.org/pypi/episteme-memory/json` (5 s), sin pre-releases (solo números, como `1.2.0`) ni versiones retiradas (`yanked`); en esos casos no hay aviso. `EPISTEME_UPDATE_PYPI` cambia esa URL (solo `https` o `file`; con otro esquema se usa git), sobre todo para pruebas.
 - Si PyPI no responde (red, HTTP o JSON roto), sale del último tag `v*`: `git ls-remote --tags` contra `https://github.com/Bajmein/episteme` y, si falla, contra `git@github.com:Bajmein/episteme.git` (sin pedir credenciales, 5 s por intento). Sin red ni credencial no hay aviso.
 - La respuesta, también un fallo, se guarda un día en `~/.cache/episteme/update.json`: en el resto de los inicios del día no hay red.
-- Tras el aviso va una pista de qué hacer: la de `EPISTEME_UPDATE_HINT` si está definida (por ejemplo, `mise run update`) o, si no, `mira «Actualizar episteme» en /episteme:setup`.
+- Tras el aviso va una pista de qué hacer, según el cliente:
+  - Claude Code: el comando de [`episteme-update.py`](#actualizar-episteme) con la ruta real del plugin (`uv run --no-config --script "<plugin>/hooks/episteme-update.py" --root <carpeta de tus proyectos>`).
+  - Copias de agy y Copilot CLI (no traen el script): `mira «Actualizar episteme» en /episteme:setup` (`DEFAULT_HINT`).
+  - `EPISTEME_UPDATE_HINT`, si está definida (por ejemplo, `mise run update`), manda sobre las dos.
 - El aviso no actualiza nada ni se puede desactivar. Las copias de `episteme-hook.py` y `episteme-messages.py` de agy y Copilot de una versión anterior no avisan hasta que se ponen al día (siguiente sección).
 
 ## Puesta al día de los proyectos
@@ -170,7 +173,23 @@ Se dispara de dos formas:
 - **Al abrir Claude Code** (`SessionStart` `startup`): `episteme-hook.py --client claude` lo corre sobre el proyecto abierto, solo archivos. Si cambió algo, lo dice en la misma línea verde del aviso de versión (`episteme puso al día N archivos de este proyecto: …`). Un fallo va a stderr y no cambia nada más.
 - **A mano o desde un actualizador**: `uv run --no-config --script <plugin>/hooks/episteme-sync.py --root <carpeta> [--root …] --global` recorre las carpetas (7 niveles, sin enlaces simbólicos, `node_modules`, `.git` ni `.venv`) y, con `--global`, reinstala el plugin de agy (`agy plugin install`) si su versión no es la del plugin y corre `copilot plugin update episteme@episteme` si Copilot lo tiene. `--project <dir>` pone al día uno solo y `--check` dice qué cambiaría sin escribir. Sale siempre con 0: un proyecto roto no frena a los demás.
 
-La versión del servidor no la toca: un registro con `uvx …@vX.Y.Z` se cambia como en «Actualizar episteme» de `/episteme:setup`.
+La versión del servidor no la toca: de eso se encarga [`episteme-update.py`](#actualizar-episteme).
+
+## Actualizar episteme
+
+`plugin/hooks/episteme-update.py` (solo biblioteca estándar, con red) no es un hook: lo corre la persona. Usa `remote_version` de `episteme-messages.py` (PyPI, sin caché) y `episteme-sync.py`.
+
+`uv run --no-config --script <plugin>/hooks/episteme-update.py --root <carpeta> [--root …] [--check]`
+
+1. Versiones: la de PyPI contra la de la tool de uv `episteme-memory`.
+2. Guarda de servidores vivos (`pgrep`, solo POSIX): con servidores corriendo, o sin poder comprobarlo (sin `pgrep`, o `pgrep` falla), no toca el servidor y dice qué cerrar. En Windows no se comprueba: cierra tus sesiones antes.
+3. `uv tool install episteme-memory==X.Y.Z` (antes quita la tool vieja `episteme`, si está). Sin la tool `episteme-memory` de uv (registro `uvx`) no instala nada: solo informa.
+4. Informa de los registros `uvx episteme-memory==X.Y.Z` con otra versión bajo cada `--root`; no los escribe.
+5. Con `claude` en el PATH: `claude plugin marketplace update` y `claude plugin update` de `episteme` y `episteme-docs`, en la cuenta actual.
+6. `episteme-sync.py --global` con cada `--root`.
+7. Una línea de coherencia con las versiones.
+
+`--check` no cambia nada, dice qué haría y no corre el paso 5 (los plugins de Claude). Sale siempre con 0.
 
 ## Qué acepta el hook de un proyecto
 
