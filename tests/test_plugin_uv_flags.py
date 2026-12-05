@@ -43,7 +43,7 @@ def test_digest_prefix_agrees_with_the_hook_condition_and_the_extractor_agent() 
     assert any(line.strip().startswith(prefix) for line in agent.splitlines())
 
 
-@pytest.mark.parametrize("script", ["episteme-hook.py", "episteme-sync.py"])
+@pytest.mark.parametrize("script", ["episteme-hook.py", "episteme-sync.py", "episteme-update.py"])
 def test_the_shebang_of_a_hook_script_has_no_config(script: str) -> None:
     first = (PLUGIN / "hooks" / script).read_text(encoding="utf-8").splitlines()[0]
 
