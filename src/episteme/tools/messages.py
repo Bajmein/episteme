@@ -387,3 +387,16 @@ def deliver(engine: Engine, store: Store | None, call: HookCall) -> str:
     if call.hook_event:
         return hookmode.render(call.hook_event, text, visible, messages=True)
     return dump({"text": text})
+
+
+def register_session(engine: Engine, store: Store | None, call: HookCall) -> None:
+    """Register the hook's session in the message store, for ``context(mode="welcome")``.
+
+    Never raises for storage or identity problems: a hook must not fail the session.
+    """
+    try:
+        who = _hook_identity(engine, store, call)
+        if who is not None and store is not None:
+            store.touch(who)
+    except (sqlite3.Error, OSError, EpistemeError):
+        return
