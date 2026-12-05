@@ -631,3 +631,23 @@ def test_left_at_migration_keeps_the_rows_of_a_version_1_base(tmp_path: Path) ->
         assert conn.execute("pragma user_version").fetchone()[0] == 2
         row = conn.execute("select address, left_at from sessions where key = 'k'").fetchone()
     assert row == ("claude-x.episteme.abcd", None)
+
+
+def test_left_at_migration_already_applied_by_another_server_is_tolerated(
+    tmp_path: Path,
+) -> None:
+    from episteme.messages import store as store_module
+
+    path = tmp_path / ".index" / "messages.db"
+    path.parent.mkdir()
+    with closing(sqlite3.connect(path)) as conn:
+        conn.executescript(store_module._MIGRATIONS[0])
+        conn.executescript(store_module._MIGRATIONS[1])
+        conn.execute("pragma user_version = 1")
+        conn.commit()
+    store = _store(tmp_path)
+
+    store.touch(_who("proton"))
+
+    with closing(_db(store)) as conn:
+        assert conn.execute("pragma user_version").fetchone()[0] == 2

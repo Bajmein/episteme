@@ -159,6 +159,15 @@ def parse_address(text: str) -> Address:
     return Address(prefix, project, ident)
 
 
+def _migrate(conn: sqlite3.Connection, script: str) -> None:
+    """Run one migration; an ``add column`` another server already applied is done."""
+    try:
+        conn.executescript(script)
+    except sqlite3.OperationalError as exc:
+        if "duplicate column name" not in str(exc):
+            raise
+
+
 def _now() -> datetime:
     return datetime.now(UTC)
 
@@ -211,7 +220,7 @@ class Store:
                 restrict_db(self.db_path)
                 version = conn.execute("pragma user_version").fetchone()[0]
                 for number, script in enumerate(_MIGRATIONS[version:], start=version + 1):
-                    conn.executescript(script)
+                    _migrate(conn, script)
                     conn.execute(f"pragma user_version = {int(number)}")
             except Exception:
                 conn.close()

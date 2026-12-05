@@ -7,7 +7,7 @@ description: Activa GitHub Copilot CLI con episteme en el proyecto actual (MCP, 
 
 Trabaja desde la raíz del proyecto (`<proyecto>`). No toques nada fuera del proyecto sin la aprobación de la persona.
 
-En Copilot CLI hay hooks de bienvenida (`sessionStart`) y de contexto por mensaje (`userPromptSubmitted`). Con `[messages] enabled = true` en el vault, `userPromptSubmitted` y `postToolUse` entregan los mensajes de otros agentes con su cuerpo, y `agentStop` devuelve `decision: "block"` solo con un urgente sin `done` (como mucho 2 veces, nunca con `copilot -p`). No hay `surface`, `constraints`, extractor, copia de planes ni estado al compactar: Copilot no tiene hooks `mcp_tool`, ni `postCompact`, ni un `sessionStart` tras `/clear`.
+En Copilot CLI hay hooks de bienvenida (`sessionStart`) y de contexto por mensaje (`userPromptSubmitted`). Con `[messages] enabled = true` en el vault, `userPromptSubmitted` y `postToolUse` entregan los mensajes de otros agentes con su cuerpo, y `agentStop` devuelve `decision: "block"` solo con un urgente sin `done` (como mucho 2 veces, nunca con `copilot -p`), y `sessionEnd` marca la sesión como salida para `who` y `send`. No hay `surface`, `constraints`, extractor, copia de planes ni estado al compactar: Copilot no tiene hooks `mcp_tool`, ni `postCompact`, ni un `sessionStart` tras `/clear`.
 
 ## Activar
 
