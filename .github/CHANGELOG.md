@@ -8,6 +8,7 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 - `messages(action="send")` avisa en `warnings` cuando un destinatario dado por dirección lleva 30 minutos o más inactivo y propone sesiones más recientes de la misma cuenta y proyecto; el mensaje se envía igual. `who` muestra `idle_minutes` de cada sesión. Una sesión con su hook de espera vivo cuenta como activa.
 - Con `[messages]` activo, `context(mode="welcome")` con `session` registra la sesión en la base de mensajes: agy y Copilot CLI aparecen en `who` desde el `SessionStart`, no desde su primer mensaje.
+- `messages(action="who")` marca con `"left": true` las sesiones que salieron, y `send` avisa en `warnings` (con `"left": true`) al escribirles, aunque lleven menos de 30 minutos inactivas. Claude Code (hook `command` del plugin en `SessionEnd`) y Copilot CLI (`sessionEnd`) marcan la salida; agy no tiene ese evento. La marca se quita si la sesión vuelve.
 
 ## [0.40.0] - 2026-12-04
 

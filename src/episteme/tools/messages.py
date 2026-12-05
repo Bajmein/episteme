@@ -194,12 +194,14 @@ def _register_messages(server: MCPServer, engine: Engine, store: Store) -> None:
         expires after [messages] expire_hours. Never put secrets in a message.
 
         action="who" lists the sessions you can reach (optional project): {"sessions":
-        [{"address", "project", "last_seen", "idle_minutes"}], "you": your full address}.
+        [{"address", "project", "last_seen", "idle_minutes"}], "you": your full address};
+        a session that ended (Claude Code or Copilot CLI exited) also has "left": true.
         action="send" with to (an address or project:<name>) or reply_to, body and
         optional urgent returns {"id", "recipients"}. When a recipient given by address has
-        been idle 30 minutes or more it adds "warnings": [{"to", "idle_minutes",
-        "alternatives": [newer sessions of the same account and project]}]; the message is
-        still queued. A session waiting for messages (live waiter) counts as active.
+        been idle 30 minutes or more, or left, it adds "warnings": [{"to", "idle_minutes",
+        "left": true only if it left, "alternatives": [newer sessions of the same account
+        and project]}]; the message is still queued. A session waiting for messages
+        (live waiter) counts as active.
         action="inbox" returns your unread messages, urgent first, with their full body:
         {"messages": [{"id", "from", "to", "thread", "urgent", "body", "created"}]}; they
         become read. action="done" with ids marks messages attended: {"done": [ids]}.

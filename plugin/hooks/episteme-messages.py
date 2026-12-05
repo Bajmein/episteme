@@ -7,7 +7,9 @@ what needs the server or ``/proc`` comes in as arguments.
 - ``messages_db`` finds the project's ``messages.db`` when ``[messages]`` is on; ``pending``,
   ``open_urgent`` and ``budget_used`` read it without the server.
 - ``wait`` is Claude's ``Stop`` waiter: a lease in ``waiters`` and ``pending`` deliveries
-  moved to ``notified``, the only writes outside the server.
+  moved to ``notified``; with ``leave`` (``SessionEnd``, also this script's entry point) and
+  ``leave_copilot`` (``sessionEnd``), which set ``sessions.left_at``, the only writes
+  outside the server.
 - ``inbox_args`` says when agy's ``PreInvocation`` or Copilot's ``userPromptSubmitted`` and
   ``postToolUse`` must call ``context(mode="messages")``; ``agy_stop`` and ``copilot_stop``
   answer the clients' ``Stop`` and ``agentStop``.
@@ -324,6 +326,34 @@ def wait(data: dict[str, Any]) -> int:
             _release(conn, key, token)
 
 
+def _mark_left(db: MessagesDb, key: str) -> None:
+    """Set ``sessions.left_at`` of ``key``: the other writer outside the server."""
+    try:
+        with closing(sqlite3.connect(db.path, timeout=5, isolation_level=None)) as conn:
+            conn.execute("pragma busy_timeout = 5000")
+            conn.execute("pragma trusted_schema = off")
+            stamp = datetime.now(UTC).isoformat()
+            conn.execute("update sessions set left_at = ? where key = ?", (stamp, key))
+    except sqlite3.Error:  # an older base without left_at, or a busy one: nothing to mark
+        return
+
+
+def leave(data: dict[str, Any]) -> int:
+    """Claude's ``SessionEnd``: mark the session as gone; always 0, never any output."""
+    root = Path(data["cwd"]) if data.get("cwd") else None
+    db = messages_db(root, None)
+    if db and data.get("session_id"):
+        _mark_left(db, claude_key(data["session_id"]))
+    return 0
+
+
+def leave_copilot(data: dict[str, Any], db: MessagesDb | None) -> None:
+    """Copilot's ``sessionEnd``: as ``leave``, never for a sub-agent."""
+    session = _copilot_session(data)
+    if db and session:
+        _mark_left(db, copilot_key(session))
+
+
 def agy_key(conversation_id: str) -> str:
     """The store's session key of an agy conversation: ``agy||<conversationId>``."""
     return f"agy||{conversation_id}"
@@ -510,3 +540,12 @@ def _arrives(db: MessagesDb, key: str) -> bool:
             return False
         time.sleep(AGY_POLL)
     return True
+
+
+if __name__ == "__main__":  # Claude's SessionEnd hook (hooks.json): JSON on stdin
+    try:
+        leave(json.load(sys.stdin))
+    # a hook must never fail or print at the client's exit
+    except Exception:  # nosec B110
+        pass
+    sys.exit(0)

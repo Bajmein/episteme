@@ -28,6 +28,13 @@
         "bash": "uv run --no-config --quiet --script \"$COPILOT_PROJECT_DIR/.github/hooks/episteme-hook.py\" --client copilot --event agentStop",
         "timeoutSec": 30
       }
+    ],
+    "sessionEnd": [
+      {
+        "type": "command",
+        "bash": "uv run --no-config --quiet --script \"$COPILOT_PROJECT_DIR/.github/hooks/episteme-hook.py\" --client copilot --event sessionEnd",
+        "timeoutSec": 30
+      }
     ]
   }
 }

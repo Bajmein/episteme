@@ -1004,3 +1004,97 @@ def test_copilot_agent_stop_sees_a_prompt_run_under_an_interpreter(
     assert out == {}
 
 
+def _left_at(vault: Path, key: str) -> str | None:
+    with closing(sqlite3.connect(_database(vault))) as conn:
+        return conn.execute("select left_at from sessions where key = ?", (key,)).fetchone()[0]
+
+
+@pytest.fixture
+def claude_account(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / ".claude-test"))
+
+
+def test_leave_marks_the_claude_session_that_ended(
+    vault: Path, messages_project: Path, store: Store, claude_account: None
+) -> None:
+    store.touch(RECEIVER)
+
+    code = MESSAGES.leave({"cwd": str(messages_project), "session_id": "b1"})
+
+    assert code == 0
+    assert _left_at(vault, RECEIVER.key)
+
+
+@pytest.mark.parametrize("data", [{"session_id": "b1"}, {"cwd": "repo"}, {}])
+def test_leave_does_nothing_without_a_base_or_a_session(
+    tmp_path: Path, vault: Path, messages_project: Path, store: Store, claude_account: None,
+    data: dict,
+) -> None:
+    store.touch(RECEIVER)
+    if "cwd" in data:
+        data = {"cwd": str(tmp_path / data["cwd"])}
+
+    assert MESSAGES.leave(data) == 0
+    assert _left_at(vault, RECEIVER.key) is None
+
+
+def test_leave_without_messages_enabled_does_nothing(tmp_path: Path, vault: Path) -> None:
+    project = _register(tmp_path, vault)
+
+    assert MESSAGES.leave({"cwd": str(project), "session_id": "b1"}) == 0
+
+
+def test_leave_on_an_old_base_without_left_at_does_not_fail(
+    vault: Path, messages_project: Path, store: Store, claude_account: None
+) -> None:
+    store.touch(RECEIVER)
+    store.close()
+    with closing(sqlite3.connect(_database(vault))) as conn:
+        conn.execute("alter table sessions drop column left_at")
+        conn.commit()
+
+    assert MESSAGES.leave({"cwd": str(messages_project), "session_id": "b1"}) == 0
+
+
+def test_leave_copilot_marks_the_session_but_not_a_subagent(
+    vault: Path, copilot_project: Path, store: Store
+) -> None:
+    store.touch(COPILOT)
+    db = MESSAGES.messages_db(copilot_project, CONFIG["copilot"])
+
+    MESSAGES.leave_copilot({"sessionId": "s1", "agentId": "sub-1"}, db)
+    assert _left_at(vault, COPILOT.key) is None
+    MESSAGES.leave_copilot({"sessionId": "s1"}, db)
+    assert _left_at(vault, COPILOT.key)
+
+
+def test_copilot_session_end_marks_the_session_and_answers_nothing(
+    vault: Path, copilot_project: Path, store: Store
+) -> None:
+    store.touch(COPILOT)
+
+    out = _run_raw("copilot", "sessionEnd", _copilot(copilot_project), copilot_project)
+
+    assert json.loads(out) == {}
+    assert _left_at(vault, COPILOT.key)
+
+
+def test_leave_script_reads_stdin_exits_0_and_marks(
+    tmp_path: Path, vault: Path, messages_project: Path, store: Store
+) -> None:
+    store.touch(RECEIVER)
+    env = {**os.environ, "CLAUDE_CONFIG_DIR": str(tmp_path / ".claude-test")}
+
+    result = subprocess.run(  # nosec B603: fixed interpreter and script
+        [sys.executable, "-I", str(SCRIPT.with_name("episteme-messages.py"))],
+        input=json.dumps({"cwd": str(messages_project), "session_id": "b1"}),
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
+    assert _left_at(vault, RECEIVER.key)
+
+

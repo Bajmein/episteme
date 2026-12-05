@@ -73,6 +73,8 @@ _MIGRATIONS = (
         session_key text primary key, sends int default 0, agent_turns int default 0
     );
     """,
+    # Written by the plugin's SessionEnd hook (episteme-messages.py), cleared by ``_touch``.
+    "alter table sessions add column left_at text;",
 )
 
 _ORPHANS = (
@@ -261,14 +263,15 @@ class Store:
 
         Skips the caller, projects outside ``[messages] projects`` and clients across the
         ``isolated`` boundary. Each item has ``address``, ``project``, ``last_seen`` and
-        ``idle_minutes`` (0 while a live waiter holds the session).
+        ``idle_minutes`` (0 while a live waiter holds the session), plus ``left: True``
+        when the session ended (its client's end-of-session hook) and has not come back.
         """
         self.touch(caller)
 
         def query(conn: sqlite3.Connection, now: datetime) -> list[dict[str, Any]]:
             rows = conn.execute(
-                "select key, client, account, project, address, last_seen from sessions "
-                "where last_seen >= ? order by last_seen desc",
+                "select key, client, account, project, address, last_seen, left_at "
+                "from sessions where last_seen >= ? order by last_seen desc",
                 (self._expiry_cutoff(now),),
             ).fetchall()
             live = _live_waiters(conn, now)
@@ -278,8 +281,9 @@ class Store:
                     "project": proj,
                     "last_seen": seen,
                     "idle_minutes": _idle_minutes(seen, now, key in live),
+                    **({"left": True} if left else {}),
                 }
-                for key, client, account, proj, address, seen in rows
+                for key, client, account, proj, address, seen, left in rows
                 if key != caller.key
                 and (project is None or proj == project)
                 and self._may_reach(caller.prefix, _prefix(client, account), proj)
@@ -390,17 +394,19 @@ class Store:
     def _idle_warning(
         self, conn: sqlite3.Connection, sender: Identity, address: str, now: datetime
     ) -> dict[str, Any] | None:
-        """``{"to", "idle_minutes", "alternatives"}`` when ``address`` is idle, else ``None``.
+        """``{"to", "idle_minutes", "alternatives"}`` when ``address`` is idle or left, else
+        ``None``; with ``"left": True`` when the session ended, however recent.
 
         A live waiter counts as active. ``alternatives`` are newer, unexpired, reachable
         sessions of the same prefix and project, most recent first.
         """
-        key, client, account, project, seen = conn.execute(
-            "select key, client, account, project, last_seen from sessions where address = ?",
+        key, client, account, project, seen, left = conn.execute(
+            "select key, client, account, project, last_seen, left_at from sessions "
+            "where address = ?",
             (address,),
         ).fetchone()
         idle = _idle_minutes(seen, now, key in _live_waiters(conn, now))
-        if idle < IDLE_MINUTES:
+        if idle < IDLE_MINUTES and not left:
             return None
         rows = conn.execute(
             "select key, address from sessions where client = ? and account = ? "
@@ -409,7 +415,8 @@ class Store:
         ).fetchall()
         reachable = self._may_reach(sender.prefix, _prefix(client, account), project)
         alternatives = [addr for k, addr in rows if reachable and k not in (key, sender.key)]
-        return {"to": address, "idle_minutes": idle, "alternatives": alternatives}
+        marks = {"left": True} if left else {}
+        return {"to": address, "idle_minutes": idle, **marks, "alternatives": alternatives}
 
     def _group(
         self, conn: sqlite3.Connection, sender: Identity, project: str, now: datetime
@@ -651,7 +658,8 @@ def _touch(conn: sqlite3.Connection, who: Identity, now: datetime) -> str:
     if row is not None:
         # The address stays: messages already sent carry it. Only the project changes.
         conn.execute(
-            "update sessions set project = ?, last_seen = ?, ephemeral = ? where key = ?",
+            "update sessions set project = ?, last_seen = ?, ephemeral = ?, left_at = null "
+            "where key = ?",
             (who.project, stamp, int(who.ephemeral), who.key),
         )
         return row[0]

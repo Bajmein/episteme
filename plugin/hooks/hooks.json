@@ -1,5 +1,5 @@
 {
-  "description": "Avisa al abrir sesión si hay una versión nueva de episteme, da a Claude el estado del trabajo en git y GitHub al empezar, retomar, tras /clear y tras /compact, despierta a Claude tras /compact o /clear para que lance el extractor sin esperar al siguiente mensaje, espera mensajes de otros agentes al quedar ocioso (solo con [messages] activo) y aprueba el comando exacto del script del extractor.",
+  "description": "Avisa al abrir sesión si hay una versión nueva de episteme, da a Claude el estado del trabajo en git y GitHub al empezar, retomar, tras /clear y tras /compact, despierta a Claude tras /compact o /clear para que lance el extractor sin esperar al siguiente mensaje, espera mensajes de otros agentes al quedar ocioso y marca la sesión que sale (solo con [messages] activo) y aprueba el comando exacto del script del extractor.",
   "hooks": {
     "SessionStart": [
       {
@@ -42,6 +42,17 @@
             "command": "uv run --no-config --quiet --script \"${CLAUDE_PLUGIN_ROOT}/hooks/episteme-hook.py\" --client claude --event Stop --wait",
             "asyncRewake": true,
             "timeout": 14400
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv run --no-config --no-project --python '>=3.14' python -I \"${CLAUDE_PLUGIN_ROOT}/hooks/episteme-messages.py\"",
+            "timeout": 5
           }
         ]
       }

@@ -115,7 +115,7 @@ def test_agy_and_copilot_copies_are_brought_up_to_date(home: Path, project: Path
 def test_copilot_template_runs_the_hook_for_each_message_event() -> None:
     hooks = json.loads(COPILOT_HOOKS)["hooks"]
 
-    events = ("sessionStart", "userPromptSubmitted", "postToolUse", "agentStop")
+    events = ("sessionStart", "userPromptSubmitted", "postToolUse", "agentStop", "sessionEnd")
     assert set(hooks) == set(events)
     for event in events:
         (entry,) = hooks[event]

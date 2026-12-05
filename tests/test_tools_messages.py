@@ -155,6 +155,25 @@ async def test_send_warns_when_the_recipient_is_idle(vault: Path) -> None:
     assert "idle_minutes" in listed[0]
 
 
+async def test_who_and_send_mark_a_session_that_left(vault: Path) -> None:
+    _enable(vault)
+    async with peer(vault, "claude-code") as b, peer(vault, "agy-test", AGY_META) as a:
+        await b.hook("UserPromptSubmit", prompt="hi")
+        you = (await b.ok("messages", action="who"))["you"]
+        with closing(sqlite3.connect(vault / ".index" / "messages.db")) as conn, conn:
+            conn.execute(
+                "update sessions set left_at = ? where address = ?",
+                (datetime.now(UTC).isoformat(), you),
+            )
+        listed = (await a.ok("messages", action="who"))["sessions"]
+        sent = await a.ok("messages", action="send", to=you, body="still there?")
+
+    assert [(s["address"], s.get("left")) for s in listed] == [(you, True)]
+    assert sent["recipients"] == [you]
+    [warning] = sent["warnings"]
+    assert warning["left"] is True and warning["idle_minutes"] < 30
+
+
 async def test_reply_marks_the_original_done(vault: Path) -> None:
     _enable(vault)
     async with peer(vault, "claude-code") as b, peer(vault, "agy-test", AGY_META) as a:

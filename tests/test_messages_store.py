@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -402,7 +403,7 @@ def test_schema_is_versioned_and_incremental_vacuum(tmp_path: Path) -> None:
     store.touch(_who("proton"))
 
     with _db(store) as conn:
-        assert conn.execute("pragma user_version").fetchone()[0] == 1
+        assert conn.execute("pragma user_version").fetchone()[0] == 2
         assert conn.execute("pragma auto_vacuum").fetchone()[0] == 2
         tables = {r[0] for r in conn.execute("select name from sqlite_master where type='table'")}
     assert {"sessions", "messages", "deliveries", "waiters", "budget"} <= tables
@@ -558,3 +559,75 @@ def test_who_reports_idle_minutes(pair: tuple[Store, Identity, Identity]) -> Non
     [row] = store.who(a)
 
     assert 59 <= row["idle_minutes"] <= 61
+
+
+def _leave(store: Store, who: Identity) -> None:
+    with _db(store) as conn:
+        conn.execute("update sessions set left_at = ? where key = ?", (_hours_ago(0), who.key))
+
+
+def test_who_marks_only_the_sessions_that_left(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    a, b, c = _who("proton", "sa"), _who("gmail", "sb"), _who("work", "sc")
+    for who in (a, b, c):
+        store.touch(who)
+    _leave(store, b)
+
+    rows = {row["address"]: row for row in store.who(a)}
+
+    assert rows[_address_of(store, b)]["left"] is True
+    assert "left" not in rows[_address_of(store, c)]
+    assert "idle_minutes" in rows[_address_of(store, b)]
+
+
+def test_send_warns_about_a_recipient_that_left_even_when_recent(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    a, b, newer = _who("proton", "sa"), _who("gmail", "sb"), _who("gmail", "sn")
+    for who in (a, b, newer):
+        store.touch(who)
+    _idle(store, b, 0.1)
+    _leave(store, b)
+
+    result = _send(store, a, "hi", to=_address_of(store, b))
+
+    [warning] = result["warnings"]
+    assert warning["left"] is True and warning["idle_minutes"] < 30
+    assert warning["alternatives"] == [_address_of(store, newer)]
+    assert result["recipients"] == [warning["to"]]
+
+
+def test_a_session_that_comes_back_is_no_longer_marked(
+    pair: tuple[Store, Identity, Identity],
+) -> None:
+    store, a, b = pair
+    _leave(store, b)
+
+    store.touch(b)
+
+    assert "left" not in store.who(a)[0]
+    assert "warnings" not in _send(store, a, "hi", to=_address_of(store, b))
+
+
+def test_left_at_migration_keeps_the_rows_of_a_version_1_base(tmp_path: Path) -> None:
+    from episteme.messages import store as store_module
+
+    path = tmp_path / ".index" / "messages.db"
+    path.parent.mkdir()
+    with closing(sqlite3.connect(path)) as conn:
+        conn.executescript(store_module._MIGRATIONS[0])
+        conn.execute("pragma user_version = 1")
+        seen = _hours_ago(0)
+        conn.execute(
+            "insert into sessions values ('k', 'claude', 'x', 'episteme', 's', "
+            "'claude-x.episteme.abcd', ?, ?, 0)",
+            (seen, seen),
+        )
+        conn.commit()
+    store = _store(tmp_path)
+
+    store.touch(_who("proton"))
+
+    with closing(_db(store)) as conn:
+        assert conn.execute("pragma user_version").fetchone()[0] == 2
+        row = conn.execute("select address, left_at from sessions where key = 'k'").fetchone()
+    assert row == ("claude-x.episteme.abcd", None)
