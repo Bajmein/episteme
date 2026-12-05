@@ -116,9 +116,19 @@ def state_block(summary: str | None) -> tuple[str | None, str] | None:
 
 # @CodeScene(disable:"Excess Number of Function Arguments") the five values a hook passes
 def release_session(hook_event: str | None, source: str | None) -> None:
-    """Let the next hook set a new session id: only a ``/clear`` or ``/resume`` renews it."""
+    """Let the next hook set a new session id: only a ``/clear`` or ``/resume`` renews it.
+
+    A ``/clear`` keeps the released id as ``IDS["replaces"]`` unless one is already waiting:
+    every SessionStart(clear) hook releases, and a later one releases the new id. The
+    welcome consumes it; one left behind is the current id, which links nothing. A
+    ``/resume`` drops it: there is no link to make.
+    """
     if hook_event == "SessionStart" and source in RENEWING_SOURCES:
-        store.IDS.pop("session", None)
+        old = store.IDS.pop("session", None)
+        if source != "clear":
+            store.IDS.pop("replaces", None)
+        elif old:
+            store.IDS.setdefault("replaces", old)
 
 
 def _is_other_session(sid: str | None) -> bool:

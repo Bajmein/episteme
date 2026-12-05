@@ -451,3 +451,27 @@ async def test_welcome_does_not_register_a_project_left_out_of_messages(vault: P
     if path.exists():
         with closing(sqlite3.connect(path)) as conn:
             assert list(conn.execute("select key from sessions")) == []
+
+
+@pytest.mark.parametrize(("source", "linked"), [("clear", True), ("resume", False)])
+async def test_welcome_after_clear_links_the_old_session_to_the_new_one(
+    vault: Path, source: str, linked: bool
+) -> None:
+    _enable(vault)
+    async with peer(vault, "claude-code") as b, peer(vault, "agy-test", AGY_META) as a:
+        await _welcome(b, "claude-old")
+        old = (await b.ok("messages", action="who"))["you"]
+        is_error, text = await b.call(
+            "context", mode="welcome", hook_event="SessionStart", session="claude-new",
+            source=source,
+        )  # fmt: skip
+        assert not is_error, text
+        new = (await b.ok("messages", action="who"))["you"]
+        listed = {s["address"]: s for s in (await a.ok("messages", action="who"))["sessions"]}
+        sent = await a.ok("messages", action="send", to=old, body="still there?")
+
+    assert old != new
+    assert listed[old].get("replaced_by") == (new if linked else None)
+    assert "replaced_by" not in listed[new]
+    warnings = sent.get("warnings", [])
+    assert [w.get("replaced_by") for w in warnings] == ([new] if linked else [])

@@ -47,6 +47,7 @@ GROUP_PREFIX = "project:"
 CLIENTS = ("claude", "agy", "copilot")
 OPEN_STATES = ("pending", "notified")
 IDLE_MINUTES = 30  # a recipient idle this long gets a warning in send
+MAX_HOPS = 8  # replaced_by links followed to the session that took over last
 # Copied in plugin/hooks/episteme-messages.py: a waiter lease older than this is an orphan.
 WAIT_LIMIT = 3 * 3600 + 55 * 60
 
@@ -75,6 +76,9 @@ _MIGRATIONS = (
     """,
     # Written by the plugin's SessionEnd hook (episteme-messages.py), cleared by ``_touch``.
     "alter table sessions add column left_at text;",
+    # The address of the session that took over: same session id in another Claude account
+    # (``_touch``) or a /clear in the same server (``Store.replace``). Cleared if it comes back.
+    "alter table sessions add column replaced_by text;",
 )
 
 _ORPHANS = (
@@ -267,19 +271,29 @@ class Store:
         """Register ``who`` or refresh ``last_seen``; returns its address."""
         return self._write(lambda conn, now: _touch(conn, who, now))
 
+    def replace(self, old: Identity, new: Identity) -> None:
+        """Mark ``old`` as replaced by ``new`` (a /clear), if both exist and ``old`` has none."""
+        sql = (
+            "update sessions set replaced_by = (select address from sessions where key = ?) "
+            "where key = ? and replaced_by is null "
+            "and exists (select 1 from sessions where key = ?)"
+        )
+        self._write(lambda conn, now: conn.execute(sql, (new.key, old.key, new.key)))
+
     def who(self, caller: Identity, project: str | None = None) -> list[dict[str, Any]]:
         """Sessions seen within ``expire_hours`` that ``caller`` may talk to.
 
         Skips the caller, projects outside ``[messages] projects`` and clients across the
         ``isolated`` boundary. Each item has ``address``, ``project``, ``last_seen`` and
         ``idle_minutes`` (0 while a live waiter holds the session), plus ``left: True``
-        when the session ended (its client's end-of-session hook) and has not come back.
+        when the session ended (its client's end-of-session hook) and has not come back, and
+        ``replaced_by`` (an address, see ``_successor``) when another session took it over.
         """
         self.touch(caller)
 
         def query(conn: sqlite3.Connection, now: datetime) -> list[dict[str, Any]]:
             rows = conn.execute(
-                "select key, client, account, project, address, last_seen, left_at "
+                "select key, client, account, project, address, last_seen, left_at, replaced_by "
                 "from sessions where last_seen >= ? order by last_seen desc",
                 (self._expiry_cutoff(now),),
             ).fetchall()
@@ -290,9 +304,9 @@ class Store:
                     "project": proj,
                     "last_seen": seen,
                     "idle_minutes": _idle_minutes(seen, now, key in live),
-                    **({"left": True} if left else {}),
+                    **_marks(left, self._successor(conn, caller, replaced, now)),
                 }
-                for key, client, account, proj, address, seen, left in rows
+                for key, client, account, proj, address, seen, left, replaced in rows
                 if key != caller.key
                 and (project is None or proj == project)
                 and self._may_reach(caller.prefix, _prefix(client, account), proj)
@@ -304,6 +318,27 @@ class Store:
         cfg = self.config
         in_scope = not cfg.projects or project in cfg.projects
         return in_scope and not _boundary_blocks(cfg, sender_prefix, target_prefix)
+
+    def _successor(
+        self, conn: sqlite3.Connection, caller: Identity, replaced_by: str | None, now: datetime
+    ) -> str | None:
+        """The last session of the ``replaced_by`` chain (at most ``MAX_HOPS``), or ``None``
+        when there is none, it expired or ``caller`` may not reach it."""
+        row = None
+        for _ in range(MAX_HOPS):
+            if not replaced_by:
+                break
+            row = conn.execute(
+                "select address, client, account, project, last_seen, replaced_by "
+                "from sessions where address = ?",
+                (replaced_by,),
+            ).fetchone()
+            replaced_by = row[5] if row else None
+        if row is None or row[4] < self._expiry_cutoff(now):
+            return None
+        address, client, account, project = row[:4]
+        reachable = self._may_reach(caller.prefix, _prefix(client, account), project)
+        return address if reachable else None
 
     # -- send ---------------------------------------------------------------------------
 
@@ -403,19 +438,20 @@ class Store:
     def _idle_warning(
         self, conn: sqlite3.Connection, sender: Identity, address: str, now: datetime
     ) -> dict[str, Any] | None:
-        """``{"to", "idle_minutes", "alternatives"}`` when ``address`` is idle or left, else
-        ``None``; with ``"left": True`` when the session ended, however recent.
+        """``{"to", "idle_minutes", "alternatives"}`` when ``address`` is idle, left or was
+        replaced, else ``None``; plus ``"left": True`` and ``"replaced_by"`` (``_successor``).
 
-        A live waiter counts as active. ``alternatives`` are newer, unexpired, reachable
-        sessions of the same prefix and project, most recent first.
+        A live waiter counts as active. ``alternatives``: the replacement, then newer,
+        unexpired, reachable sessions of the same prefix and project, most recent first.
         """
-        key, client, account, project, seen, left = conn.execute(
-            "select key, client, account, project, last_seen, left_at from sessions "
-            "where address = ?",
+        key, client, account, project, seen, left, replaced = conn.execute(
+            "select key, client, account, project, last_seen, left_at, replaced_by "
+            "from sessions where address = ?",
             (address,),
         ).fetchone()
+        successor = self._successor(conn, sender, replaced, now)
         idle = _idle_minutes(seen, now, key in _live_waiters(conn, now))
-        if idle < IDLE_MINUTES and not left:
+        if not _worth_warning(idle, left, successor):
             return None
         rows = conn.execute(
             "select key, address from sessions where client = ? and account = ? "
@@ -423,8 +459,10 @@ class Store:
             (client, account, project, seen, self._expiry_cutoff(now)),
         ).fetchall()
         reachable = self._may_reach(sender.prefix, _prefix(client, account), project)
-        alternatives = [addr for k, addr in rows if reachable and k not in (key, sender.key)]
-        marks = {"left": True} if left else {}
+        newer = [addr for k, addr in rows if reachable and k not in (key, sender.key)]
+        mine = conn.execute("select address from sessions where key = ?", (sender.key,)).fetchone()
+        alternatives = [a for a in dict.fromkeys([successor, *newer]) if a and a != mine[0]]
+        marks = _marks(left, successor)
         return {"to": address, "idle_minutes": idle, **marks, "alternatives": alternatives}
 
     def _group(
@@ -534,12 +572,12 @@ class Store:
         """The ``MAX_LISTED`` latest messages ``who`` sent, with the state of each delivery.
 
         Items: ``id``, ``to``, ``thread``, ``urgent``, ``body``, ``created`` and
-        ``deliveries`` (``[{"to": address, "state": ...}]``). ``expired`` is computed.
+        ``deliveries`` (``[{"to": address, "state": ...}]``). ``expired`` is computed. An open
+        delivery (``pending``/``notified``) to a replaced session adds ``replaced_by``.
         """
 
         def work(conn: sqlite3.Connection, now: datetime) -> list[dict[str, Any]]:
             address = _touch(conn, who, now)
-            cutoff = self._expiry_cutoff(now)
             messages = conn.execute(
                 "select id, recipient, thread, urgent, body, created from messages "
                 "where sender = ? order by id desc limit ?",
@@ -553,12 +591,34 @@ class Store:
                     "urgent": bool(urgent),
                     "body": body,
                     "created": created,
-                    "deliveries": _delivery_states(conn, id_, created < cutoff),
+                    "deliveries": self._delivery_states(conn, who, (id_, created), now),
                 }
                 for id_, recipient, thread, urgent, body, created in messages
             ]
 
         return self._write(work)
+
+    def _delivery_states(
+        self, conn: sqlite3.Connection, who: Identity, message: tuple[int, str], now: datetime
+    ) -> list[dict[str, str]]:
+        """The deliveries of ``message`` (its id and creation stamp) as ``sent`` shows them."""
+        message_id, created = message
+        past_expiry = created < self._expiry_cutoff(now)
+        rows = conn.execute(
+            "select s.address, d.state, s.replaced_by from deliveries d "
+            "join sessions s on s.key = d.session_key where d.message_id = ? order by s.address",
+            (message_id,),
+        ).fetchall()
+        states = []
+        for address, state, replaced in rows:
+            if state not in OPEN_STATES:
+                states.append({"to": address, "state": state})
+            elif past_expiry:
+                states.append({"to": address, "state": "expired"})
+            else:
+                successor = self._successor(conn, who, replaced, now)
+                states.append({"to": address, "state": state, **_marks(None, successor)})
+        return states
 
     def _expiry_cutoff(self, now: datetime) -> str:
         return (now - timedelta(hours=self.config.expire_hours)).isoformat()
@@ -666,9 +726,10 @@ def _touch(conn: sqlite3.Connection, who: Identity, now: datetime) -> str:
     ).fetchone()
     if row is not None:
         # The address stays: messages already sent carry it. Only the project changes.
+        # A session that comes back (it left, or was replaced and resumed) is itself again.
         conn.execute(
-            "update sessions set project = ?, last_seen = ?, ephemeral = ?, left_at = null "
-            "where key = ?",
+            "update sessions set project = ?, last_seen = ?, ephemeral = ?, left_at = null, "
+            "replaced_by = null where key = ?",
             (who.project, stamp, int(who.ephemeral), who.key),
         )
         return row[0]
@@ -688,7 +749,19 @@ def _touch(conn: sqlite3.Connection, who: Identity, now: datetime) -> str:
             int(who.ephemeral),
         ),
     )
+    _link_same_session(conn, who, address)
     return address
+
+
+def _link_same_session(conn: sqlite3.Connection, who: Identity, address: str) -> None:
+    # claude-take keeps the session id in the new account; client or project are no sign.
+    if who.client != "claude":
+        return
+    conn.execute(
+        "update sessions set replaced_by = ? where client = 'claude' and session_id = ? "
+        "and key != ? and replaced_by is null",
+        (address, who.session_id, who.key),
+    )
 
 
 def _new_address(conn: sqlite3.Connection, who: Identity) -> str:
@@ -772,15 +845,14 @@ def _fitting(rows: list[Any], max_chars: int | None) -> list[Any]:
     return kept
 
 
-def _delivery_states(
-    conn: sqlite3.Connection, message_id: int, past_expiry: bool
-) -> list[dict[str, str]]:
-    rows = conn.execute(
-        "select s.address, d.state from deliveries d join sessions s on s.key = d.session_key "
-        "where d.message_id = ? order by s.address",
-        (message_id,),
-    ).fetchall()
-    return [
-        {"to": address, "state": "expired" if past_expiry and state in OPEN_STATES else state}
-        for address, state in rows
-    ]
+def _worth_warning(idle: int, left: str | None, successor: str | None) -> bool:
+    """A recipient gets a warning when idle long enough, gone or replaced."""
+    return idle >= IDLE_MINUTES or bool(left) or bool(successor)
+
+
+def _marks(left: str | None, successor: str | None) -> dict[str, Any]:
+    """The optional marks of a session: ``left`` and ``replaced_by``."""
+    marks: dict[str, Any] = {"left": True} if left else {}
+    if successor:
+        marks["replaced_by"] = successor
+    return marks

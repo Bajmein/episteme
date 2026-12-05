@@ -41,8 +41,11 @@ CURRENT: dict[tuple[str, str], str] = {}
 # SessionStart(clear) hands it to the extractor once. Per process, like CURRENT.
 LAST_TRANSCRIPT: list[str] = []
 
-# The Claude Code session this process serves, from the hooks: "session" (its id) and
-# "transcript" (its path). Two keys at most; per process, like CURRENT.
+# The Claude Code session this process serves, from the hooks: "session" (its id),
+# "transcript" (its path) and "project_dir"; plus "replaces", the id a /clear released, until
+# the welcome links it to the new one in the message store (tools/messages.register_session);
+# a later SessionStart(clear) hook may leave the current id there, which links nothing.
+# Four keys at most; per process, like CURRENT.
 IDS: dict[str, str] = {}
 
 # States that capture rewrote from the <estado-sesion> block of the last compaction summary:

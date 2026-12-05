@@ -561,3 +561,42 @@ def test_track_ids_keeps_the_resolved_project_dir(
 
     assert store.IDS.get("project_dir") == tmp_path.resolve().as_posix()
     assert set(store.IDS) == {"project_dir"}
+
+
+@pytest.mark.parametrize(
+    ("event", "source", "replaces"),
+    [
+        ("SessionStart", "clear", "old"),
+        ("SessionStart", "resume", None),
+        ("SessionStart", "startup", None),
+        ("UserPromptSubmit", "clear", None),
+    ],
+)
+def test_release_session_keeps_the_replaced_id_only_on_clear(
+    monkeypatch: pytest.MonkeyPatch, event: str, source: str, replaces: str | None
+) -> None:
+    monkeypatch.setattr(store, "IDS", {"session": "old"})
+
+    sessions.release_session(event, source)
+
+    assert store.IDS.get("replaces") == replaces
+
+
+def test_second_clear_hook_does_not_overwrite_the_replaced_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(store, "IDS", {"session": "old"})
+
+    for _ in range(2):  # several SessionStart(clear) hooks release, then track the new id
+        sessions.release_session("SessionStart", "clear")
+        sessions.track_ids("SessionStart", "new")
+
+    assert store.IDS == {"session": "new", "replaces": "old"}
+
+
+def test_resume_drops_a_replaced_id_left_behind(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(store, "IDS", {"session": "b", "replaces": "b"})
+
+    sessions.release_session("SessionStart", "resume")
+
+    assert store.IDS == {}
