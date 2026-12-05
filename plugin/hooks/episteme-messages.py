@@ -13,6 +13,8 @@ what needs the server or ``/proc`` comes in as arguments.
 - ``inbox_args`` says when agy's ``PreInvocation`` or Copilot's ``userPromptSubmitted`` and
   ``postToolUse`` must call ``context(mode="messages")``; ``agy_stop`` and ``copilot_stop``
   answer the clients' ``Stop`` and ``agentStop``.
+- ``latest_tag`` is episteme's published version for the hook's newer-release notice: PyPI
+  first, ``git ls-remote`` when PyPI does not answer, cached a day. It is not messaging.
 
 The session keys and the schema are those of ``src/episteme/messages/store.py``.
 """
@@ -20,14 +22,19 @@ The session keys and the schema are those of ``src/episteme/messages/store.py``.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import re
 import sqlite3
+import subprocess  # nosec B404
 import sys
+import tempfile
 import time
 import tomllib
 import unicodedata
+import urllib.parse
+import urllib.request
 import uuid
 from collections.abc import Callable
 from contextlib import closing
@@ -540,6 +547,103 @@ def _arrives(db: MessagesDb, key: str) -> bool:
             return False
         time.sleep(AGY_POLL)
     return True
+
+
+# Published version of episteme: not messaging; if messaging moves to fabrik, this block
+# stays in episteme.
+UPDATE_REPOS = ("https://github.com/Bajmein/episteme", "git@github.com:Bajmein/episteme.git")
+UPDATE_TIMEOUT = 5  # seconds per PyPI request or git ls-remote
+UPDATE_TTL = 24 * 3600  # seconds a check, or a failed one, is cached
+PYPI_URL = "https://pypi.org/pypi/episteme-memory/json"
+GIT_SAFE = ("git", "-c", "core.fsmonitor=false")  # never a repo's fsmonitor command
+GIT_PROTOCOLS = (  # only the transports of UPDATE_REPOS
+    "-c", "protocol.allow=never", "-c", "protocol.https.allow=always",
+    "-c", "protocol.ssh.allow=always",
+)
+
+
+def pypi_version() -> str | None:
+    """The latest final version on PyPI as ``vX.Y.Z``; None if it is yanked or a pre-release.
+
+    ``EPISTEME_UPDATE_PYPI`` replaces the URL (``https`` or ``file`` only). A network, HTTP
+    or JSON failure is raised.
+    """
+    url = os.environ.get("EPISTEME_UPDATE_PYPI") or PYPI_URL
+    _check_scheme(url)
+    request = urllib.request.Request(url, headers={"Accept": "application/json"})
+    # fixed URL or one the person chose, its scheme checked above
+    with urllib.request.urlopen(request, timeout=UPDATE_TIMEOUT) as response:  # nosec B310
+        _check_scheme(response.url)  # a redirect must not leave https or file
+        info = json.load(response)["info"]
+    version = info["version"]
+    if info.get("yanked") or not re.fullmatch(r"[0-9]+(\.[0-9]+)*", version):
+        return None
+    return "v" + version
+
+
+def _check_scheme(url: str) -> None:
+    if urllib.parse.urlparse(url).scheme not in {"https", "file"}:
+        raise ValueError(f"the PyPI URL must be https or file: {url}")
+
+
+def remote_version() -> str | None:
+    """``pypi_version``; ``remote_tag`` only when PyPI fails, not when it answers None."""
+    try:
+        return pypi_version()
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
+        return remote_tag()
+
+
+def remote_tag() -> str | None:
+    """The newest ``v*`` tag of episteme's repo, or None when no remote answers."""
+    override = os.environ.get("EPISTEME_UPDATE_REPO")
+    repos = (override,) if override else UPDATE_REPOS
+    env = {
+        **os.environ,
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_DIR": os.devnull,  # no repo: its .git/config (insteadOf, helpers) is never read
+        "GIT_SSH_COMMAND": f"ssh -o BatchMode=yes -o ConnectTimeout={UPDATE_TIMEOUT}",
+    }
+    for repo in repos:
+        # git from PATH, without a shell and with a fixed list of arguments
+        command = [
+            *GIT_SAFE, *(() if override else GIT_PROTOCOLS),
+            "ls-remote", "--tags", "--refs", "--sort=-v:refname", "--", repo, "v*",
+        ]
+        try:
+            run = subprocess.run(  # nosec B603
+                command,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                env=env,
+                cwd=tempfile.gettempdir(),
+                timeout=UPDATE_TIMEOUT,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if run.returncode == 0:
+            return run.stdout.partition("\n")[0].rpartition("refs/tags/")[2] or None
+    return None
+
+
+def latest_tag() -> str | None:
+    """``remote_version``, asked at most once a day: the answer, even None, is cached."""
+    folder = os.environ.get("EPISTEME_UPDATE_CACHE")
+    path = (Path(folder) if folder else Path.home() / ".cache" / "episteme") / "update.json"
+    try:
+        cached = json.loads(path.read_text(encoding="utf-8"))
+        if time.time() - cached["checked"] < UPDATE_TTL:
+            return cached["latest"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass  # no cache yet, or a broken one: ask PyPI
+    latest = remote_version()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"checked": time.time(), "latest": latest}), "utf-8", newline="")
+    return latest
 
 
 if __name__ == "__main__":  # Claude's SessionEnd hook (hooks.json): JSON on stdin

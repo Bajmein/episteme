@@ -34,6 +34,7 @@ Los hooks de agy y Copilot CLI leen la config MCP del proyecto (`.agents/mcp_con
 - **Sin el cwd.** Un nombre sin ruta se busca con `shutil.which` solo en las entradas absolutas de `PATH`, nunca en el cwd, y se lanza con la ruta encontrada; un programa que cae dentro del repo se rechaza.
 - **Entorno reducido.** El servidor arranca sin el entorno completo (se conservan las variables de proxy y de certificados) y con `UV_NO_CONFIG=1`; del `env` del proyecto solo valen las claves `EPISTEME_*`.
 - **Escritura de `episteme-sync.py`.** Atómica y sin seguir enlaces simbólicos: un archivo que es un enlace, o sale del proyecto, no se escribe y el aviso dice «actualízalo a mano». No hay modo laxo.
+- **Consulta a PyPI.** La comprobación de versión pide por HTTPS `https://pypi.org/pypi/episteme-memory/json`; `EPISTEME_UPDATE_PYPI` solo acepta los esquemas `https` y `file` (otro se rechaza y se pasa a git).
 - **git sin config del repo.** Corre con `core.fsmonitor=false`; la comprobación de versión (`git ls-remote`) corre además fuera del repo, con `GIT_DIR` nulo, `GIT_CONFIG_NOSYSTEM=1` y sin config global, y solo con los transportes HTTPS y SSH. `work-state.py` y el módulo `doc-review` de `/episteme:scaffold` también corren git sin `fsmonitor`.
 - **`messages.db`.** Se rechaza si trae vistas, triggers o tablas virtuales, o si no es del usuario.
 - **`work-state.py`** trata los datos de GitHub y del repo como dato: limpia, recorta y rotula títulos, ramas y entradas del CHANGELOG, y solo lee este último si es un archivo regular, con tope.

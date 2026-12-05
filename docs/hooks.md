@@ -141,7 +141,7 @@ git y gh comparten un presupuesto de 10 s desde que arranca el hook: lo que no t
 
 ## Aviso de versión nueva
 
-Al abrir una sesión, `plugin/hooks/episteme-hook.py` compara la versión instalada con el último tag `v*` del repo y, si hay una más nueva, se lo dice a la persona (no al modelo):
+Al abrir una sesión, `plugin/hooks/episteme-hook.py` compara la versión instalada con la última publicada y, si hay una más nueva, se lo dice a la persona (no al modelo):
 
 | Cliente | Versión instalada | Cómo se ve |
 |---|---|---|
@@ -149,7 +149,8 @@ Al abrir una sesión, `plugin/hooks/episteme-hook.py` compara la versión instal
 | Copilot CLI | La del servidor (`serverInfo.version`) | Al principio del `additionalContext` de la bienvenida, con el prefijo `episteme · aviso: ` (en un solo objeto JSON) |
 | agy | La del servidor | Un aviso `errorMessage` con el prefijo `episteme · aviso: `, solo en una sesión interactiva: con `-p`, `--print` o `agy acp` no sale, para no ensuciar las delegaciones. agy manda la misma entrada al hook en los dos casos, así que se distingue por la línea de comandos del proceso `agy`, leída de `/proc`: fuera de Linux, agy no muestra el aviso |
 
-- El último tag sale de `git ls-remote --tags` contra `https://github.com/Bajmein/episteme` y, si falla, contra `git@github.com:Bajmein/episteme.git` (sin pedir credenciales, 5 s por intento). Sin red ni credencial no hay aviso.
+- La última versión sale de PyPI: el `info.version` de `https://pypi.org/pypi/episteme-memory/json` (5 s), sin pre-releases (solo números, como `1.2.0`) ni versiones retiradas (`yanked`); en esos casos no hay aviso. `EPISTEME_UPDATE_PYPI` cambia esa URL (solo `https` o `file`; con otro esquema se usa git), sobre todo para pruebas.
+- Si PyPI no responde (red, HTTP o JSON roto), sale del último tag `v*`: `git ls-remote --tags` contra `https://github.com/Bajmein/episteme` y, si falla, contra `git@github.com:Bajmein/episteme.git` (sin pedir credenciales, 5 s por intento). Sin red ni credencial no hay aviso.
 - La respuesta, también un fallo, se guarda un día en `~/.cache/episteme/update.json`: en el resto de los inicios del día no hay red.
 - Tras el aviso va una pista de qué hacer: la de `EPISTEME_UPDATE_HINT` si está definida (por ejemplo, `mise run update`) o, si no, `mira «Actualizar episteme» en /episteme:setup`.
 - El aviso no actualiza nada ni se puede desactivar. Las copias de `episteme-hook.py` y `episteme-messages.py` de agy y Copilot de una versión anterior no avisan hasta que se ponen al día (siguiente sección).

@@ -44,6 +44,7 @@ def _no_network(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """No test reaches GitHub or the real cache: a missing repo and a cache in tmp_path."""
     monkeypatch.setenv("EPISTEME_UPDATE_REPO", str(tmp_path / "missing-repo"))
     monkeypatch.setenv("EPISTEME_UPDATE_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setenv("EPISTEME_UPDATE_PYPI", (tmp_path / "missing.json").as_uri())  # git
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "xdg"))  # agy's budget marks
     monkeypatch.setenv("EPISTEME_HOOK_COMMANDS", sys.executable)  # the test server's command
     for name in ("EPISTEME_UPDATE_HINT", "NO_COLOR"):

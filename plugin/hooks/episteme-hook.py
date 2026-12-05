@@ -15,15 +15,15 @@ format.
   (``context(mode="task")``). Every hook is a new process, so ``welcome`` with a prompt
   would repeat the welcome.
 
-At session start it also tells the person when a newer release is out: the last ``v*`` tag
-of the repo (``git ls-remote``, https and then ssh, cached a day in
-``~/.cache/episteme/update.json``) against the installed version. Copilot gets it at the head of
-the welcome's ``additionalContext`` (one JSON object: Copilot reads only the first), agy
-as an ``errorMessage`` step (only interactive: never with ``-p``), both prefixed
-``episteme · aviso:``,
-and Claude Code (``--client claude``, registered by the plugin's ``hooks.json``) as a
-green ``systemMessage``; with ``claude`` the server is not started. The hint after the
-notice comes from ``EPISTEME_UPDATE_HINT``.
+At session start it also tells the person when a newer release is out: the latest final
+version on PyPI, or, when PyPI does not answer, the last ``v*`` tag of the repo
+(``git ls-remote``, https and then ssh), cached a day in ``~/.cache/episteme/update.json``
+(``latest_tag`` of ``episteme-messages.py``), against the installed version. Copilot
+gets it at the head of the welcome's ``additionalContext`` (one JSON object: Copilot reads
+only the first), agy as an ``errorMessage`` step (only interactive: never with ``-p``), both
+prefixed ``episteme · aviso:``, and Claude Code (``--client claude``, registered by the
+plugin's ``hooks.json``) as a green ``systemMessage``; with ``claude`` the server is not
+started. The hint after the notice comes from ``EPISTEME_UPDATE_HINT``.
 
 With ``claude`` it also brings the open project's episteme config up to date with the
 plugin (``episteme-sync.py`` next to it: hook copies, templates, settings), files only, and
@@ -66,10 +66,7 @@ import json
 import os
 import re
 import shutil
-import subprocess  # nosec B404
 import sys
-import tempfile
-import time
 import unicodedata
 from collections.abc import Iterator
 from pathlib import Path
@@ -88,9 +85,6 @@ CONFIG = {"agy": ".agents/mcp_config.json", "copilot": ".github/mcp.json"}
 WELCOME_EVENTS = {"SessionStart", "sessionStart"}
 TASK_EVENTS = {"PreInvocation", "userPromptSubmitted"}
 CLIENTS = (*CONFIG, "claude")
-UPDATE_REPOS = ("https://github.com/Bajmein/episteme", "git@github.com:Bajmein/episteme.git")
-UPDATE_TIMEOUT = 5  # seconds per git ls-remote
-UPDATE_TTL = 24 * 3600  # seconds a check, or a failed one, is cached
 DEFAULT_HINT = "mira «Actualizar episteme» en /episteme:setup"
 AGY_HEADLESS = {"-p", "--print", "--prompt", "acp"}  # agy flags without a terminal
 AGY_HEADLESS_PREFIXES = ("--print=", "--prompt=")
@@ -128,11 +122,6 @@ SERVER_UV_ENV = {
     "UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR", "UV_PYTHON", "UV_TOOL_DIR", "UV_TOOL_BIN_DIR",
 }  # not the indexes, the mirror or the config file: they decide what uv downloads
 SERVER_ENV_PREFIXES = ("EPISTEME_", "XDG_")
-GIT_SAFE = ("git", "-c", "core.fsmonitor=false")  # never a repo's fsmonitor command
-GIT_PROTOCOLS = (  # only the transports of UPDATE_REPOS
-    "-c", "protocol.allow=never", "-c", "protocol.https.allow=always",
-    "-c", "protocol.ssh.allow=always",
-)
 
 
 def project_root(client: str, data: dict[str, Any]) -> Path | None:
@@ -393,58 +382,6 @@ def message_reply(raw: str) -> tuple[str, str]:
     return text, out.get("systemMessage", "")
 
 
-def remote_tag() -> str | None:
-    """The newest ``v*`` tag of episteme's repo, or None when no remote answers."""
-    override = os.environ.get("EPISTEME_UPDATE_REPO")
-    repos = (override,) if override else UPDATE_REPOS
-    env = {
-        **os.environ,
-        "GIT_TERMINAL_PROMPT": "0",
-        "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_CONFIG_GLOBAL": os.devnull,
-        "GIT_DIR": os.devnull,  # no repo: its .git/config (insteadOf, helpers) is never read
-        "GIT_SSH_COMMAND": f"ssh -o BatchMode=yes -o ConnectTimeout={UPDATE_TIMEOUT}",
-    }
-    for repo in repos:
-        # git from PATH, without a shell and with a fixed list of arguments
-        command = [
-            *GIT_SAFE, *(() if override else GIT_PROTOCOLS),
-            "ls-remote", "--tags", "--refs", "--sort=-v:refname", "--", repo, "v*",
-        ]
-        try:
-            run = subprocess.run(  # nosec B603
-                command,
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                env=env,
-                cwd=tempfile.gettempdir(),
-                timeout=UPDATE_TIMEOUT,
-                check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired):
-            continue
-        if run.returncode == 0:
-            return run.stdout.partition("\n")[0].rpartition("refs/tags/")[2] or None
-    return None
-
-
-def latest_tag() -> str | None:
-    """``remote_tag``, asked at most once a day: the answer, even None, is cached."""
-    folder = os.environ.get("EPISTEME_UPDATE_CACHE")
-    path = (Path(folder) if folder else Path.home() / ".cache" / "episteme") / "update.json"
-    try:
-        cached = json.loads(path.read_text(encoding="utf-8"))
-        if time.time() - cached["checked"] < UPDATE_TTL:
-            return cached["latest"]
-    except (OSError, ValueError, KeyError, TypeError):
-        pass  # no cache yet, or a broken one: ask the repo
-    latest = remote_tag()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"checked": time.time(), "latest": latest}), "utf-8", newline="")
-    return latest
-
-
 def newer(installed: str, latest: str) -> bool:
     """Whether ``latest`` is a higher ``X.Y.Z`` than ``installed``; False if one is unreadable."""
     try:
@@ -459,8 +396,11 @@ def _numbers(version: str) -> tuple[int, ...]:
 
 def update_notice(installed: str) -> str:
     """The newer-release notice for the person, or "" when up to date or the check failed."""
+    module = messages()
+    if module is None:
+        return ""
     try:
-        latest = latest_tag()
+        latest = module.latest_tag()
     except Exception:  # a failed check only costs the notice
         return ""
     if not latest or not newer(installed, latest):
