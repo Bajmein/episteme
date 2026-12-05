@@ -124,10 +124,11 @@ def update_server(latest: str, check: bool) -> str | None:
     if installed == latest:
         print(f"servidor: v{installed}, al día")
         return None
-    return _reinstall(uv, installed, latest, OLD_TOOL in tools, check)
+    return _reinstall(uv, tools, latest, check)
 
 
-def _reinstall(uv: str, installed: str, latest: str, old: bool, check: bool) -> str | None:
+def _reinstall(uv: str, tools: dict[str, str], latest: str, check: bool) -> str | None:
+    installed = tools[PACKAGE]
     if sys.platform == "win32":
         print("aviso: cierra las sesiones de episteme antes; en Windows no se comprueba")
     elif pids := live_servers(uv):
@@ -137,7 +138,7 @@ def _reinstall(uv: str, installed: str, latest: str, old: bool, check: bool) -> 
     if check:
         print(f"servidor: v{installed} → v{latest} (--check, sin cambios)")
         return "--check"
-    if old:
+    if OLD_TOOL in tools:
         removed = _command(uv, "tool", "uninstall", OLD_TOOL)
         print(f"uv tool uninstall {OLD_TOOL}: {_summary(removed)}")
     done = _command(uv, "tool", "install", f"{PACKAGE}=={latest}")
@@ -161,13 +162,16 @@ def _pins(path: Path) -> list[str]:
         servers = json.loads(path.read_text(encoding="utf-8")).get("mcpServers", {})
     except (OSError, ValueError, AttributeError):
         return []
-    pins = []
-    for server in servers.values() if isinstance(servers, dict) else []:
-        args = server.get("args") if isinstance(server, dict) else None
-        for arg in args if isinstance(args, list) else []:
-            if isinstance(arg, str) and (match := PINNED.fullmatch(arg)):
-                pins.append(match[1])
-    return pins
+    entries = servers.values() if isinstance(servers, dict) else []
+    return [pin for server in entries for pin in _server_pins(server)]
+
+
+def _server_pins(server: object) -> list[str]:
+    args = server.get("args") if isinstance(server, dict) else None
+    if not isinstance(args, list):
+        return []
+    matches = (PINNED.fullmatch(arg) for arg in args if isinstance(arg, str))
+    return [match[1] for match in matches if match]
 
 
 def update_claude_plugins() -> bool:
