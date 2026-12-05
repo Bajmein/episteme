@@ -16,7 +16,7 @@ El servidor se registra en un `.mcp.json` en la raíz del proyecto, excluido de 
     "episteme": {
       "type": "stdio",
       "command": "uvx",
-      "args": ["--from", "episteme-memory==0.41.0", "episteme", "--project", "fabrik"]
+      "args": ["--from", "episteme-memory==0.42.0", "episteme", "--project", "fabrik"]
     }
   }
 }
