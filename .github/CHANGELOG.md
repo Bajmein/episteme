@@ -4,6 +4,10 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+### Añadido
+
+- Script `plugin/hooks/episteme-update.py` (`--root`, `--check`): lleva episteme a la última versión de PyPI. Reinstala la tool de uv `episteme-memory` con `==` (no con servidores corriendo), lista los registros `uvx` con otra versión sin tocarlos, pone al día los plugins de Claude Code y corre `episteme-sync.py --global` en cada `--root`, y termina con las versiones de servidor, plugin y última.
+
 ### Cambiado
 
 - El aviso de versión nueva al abrir la sesión toma la versión de PyPI (`episteme-memory`, sin pre-releases ni versiones retiradas) y solo si PyPI no responde mira los tags `v*` del repo con `git ls-remote`. `EPISTEME_UPDATE_PYPI` cambia la URL de PyPI (`https` o `file`).
