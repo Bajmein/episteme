@@ -86,9 +86,9 @@ Al abrir una sesión, el plugin avisa en verde si hay una versión nueva (`epist
 uv run --no-config --script <plugin>/hooks/episteme-update.py --root <carpeta de tus proyectos> [--root …] [--check]
 ```
 
-Necesita red y no es un hook: lo corres tú. Con `--check` solo dice qué haría. Orden:
+Necesita red y no es un hook: lo corres tú. Con `--check` solo dice qué haría (no corre el paso de los plugins de Claude). Orden:
 
-1. **Servidor.** La última versión sale de PyPI; si difiere, reinstala la tool de uv con `uv tool install episteme-memory==X.Y.Z` (antes quita la tool vieja `episteme`, de git). Con servidores corriendo, o si no puede comprobarlo (Windows), no la toca y dice qué cerrar.
+1. **Servidor.** La última versión sale de PyPI; si difiere, reinstala la tool de uv `episteme-memory` con `uv tool install episteme-memory==X.Y.Z` (antes quita la tool vieja `episteme`, de git, si está). Sin esa tool (registro `uvx`) no instala nada: solo informa. En POSIX, con servidores corriendo, o si no puede comprobarlo (sin `pgrep`, o `pgrep` falla), no la toca y dice qué cerrar. En Windows no lo comprueba: cierra tus sesiones antes.
 2. **Registros `uvx`.** Los `.mcp.json` bajo cada `--root` con `episteme-memory==X.Y.Z` en otra versión solo se nombran: se cambian a mano.
 3. **Plugins de Claude Code** de la cuenta actual, si hay `claude`: `claude plugin marketplace update` y `claude plugin update` de `episteme` y `episteme-docs`. Reinicia Claude Code después.
 4. **Proyectos.** `episteme-sync.py --global` en cada `--root` (ver [Puesta al día de los proyectos](hooks.md#puesta-al-día-de-los-proyectos)).

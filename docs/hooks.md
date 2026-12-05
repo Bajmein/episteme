@@ -182,14 +182,14 @@ La versión del servidor no la toca: de eso se encarga [`episteme-update.py`](#a
 `uv run --no-config --script <plugin>/hooks/episteme-update.py --root <carpeta> [--root …] [--check]`
 
 1. Versiones: la de PyPI contra la de la tool de uv `episteme-memory`.
-2. Guarda de servidores vivos (`pgrep`, solo POSIX): con servidores corriendo, o sin poder comprobarlo, no toca el servidor y dice qué cerrar.
-3. `uv tool install episteme-memory==X.Y.Z` (antes quita la tool vieja `episteme`).
+2. Guarda de servidores vivos (`pgrep`, solo POSIX): con servidores corriendo, o sin poder comprobarlo (sin `pgrep`, o `pgrep` falla), no toca el servidor y dice qué cerrar. En Windows no se comprueba: cierra tus sesiones antes.
+3. `uv tool install episteme-memory==X.Y.Z` (antes quita la tool vieja `episteme`, si está). Sin la tool `episteme-memory` de uv (registro `uvx`) no instala nada: solo informa.
 4. Informa de los registros `uvx episteme-memory==X.Y.Z` con otra versión bajo cada `--root`; no los escribe.
 5. Con `claude` en el PATH: `claude plugin marketplace update` y `claude plugin update` de `episteme` y `episteme-docs`, en la cuenta actual.
 6. `episteme-sync.py --global` con cada `--root`.
 7. Una línea de coherencia con las versiones.
 
-`--check` no cambia nada y dice qué haría. Sale siempre con 0.
+`--check` no cambia nada, dice qué haría y no corre el paso 5 (los plugins de Claude). Sale siempre con 0.
 
 ## Qué acepta el hook de un proyecto
 

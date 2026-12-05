@@ -161,9 +161,9 @@ Un solo comando, con red, que sigue este orden:
 uv run --no-config --script "${CLAUDE_SKILL_DIR}/../../hooks/episteme-update.py" --root <carpeta de tus proyectos>
 ```
 
-Con `--check` solo dice qué haría. `--root` se repite por cada carpeta. Pasos:
+Con `--check` solo dice qué haría (no corre el paso de los plugins de Claude). `--root` se repite por cada carpeta. Pasos:
 
-1. **Servidor.** Mira la última versión en PyPI y reinstala la tool de uv con `uv tool install episteme-memory==X.Y.Z` (quita antes la tool vieja `episteme`, la de git). Si hay servidores de episteme corriendo, o no puede comprobarlo (Windows), no lo toca y dice qué cerrar; vuelve a correrlo después.
+1. **Servidor.** Mira la última versión en PyPI y reinstala la tool de uv `episteme-memory` con `uv tool install episteme-memory==X.Y.Z` (quita antes la tool vieja `episteme`, la de git, si está). Sin esa tool (registro `uvx`) no instala nada: solo informa. En POSIX, con servidores de episteme corriendo, o si no puede comprobarlo (sin `pgrep`, o `pgrep` falla), no toca el servidor y lo dice; cierra las sesiones y vuelve a correrlo. En Windows no lo comprueba: cierra tus sesiones antes.
 2. **Registros.** Un `.mcp.json` bajo un `--root` con `uvx --from episteme-memory==X.Y.Z` en otra versión solo se nombra: cámbialo a mano (la versión `==` de `args`). Con el binario `episteme` en el PATH, el `.mcp.json` no cambia. Si el proyecto aún lo tiene en scope local, migra como en el paso 1.5.
 3. **Plugins de Claude Code** de la cuenta actual (si hay `claude` en el PATH): `claude plugin marketplace update` y `claude plugin update` de `episteme` y `episteme-docs`. Reinicia Claude Code (o `/reload-plugins`). Otra cuenta, otra corrida con su `CLAUDE_CONFIG_DIR`.
 4. **Proyectos.** `episteme-sync.py --global` sobre cada `--root`: hooks y permisos de `settings.json` (con respaldo `.bak-episteme-v<versión>`), copias de agy y Copilot CLI y sus plugins.
