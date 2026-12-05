@@ -4,12 +4,18 @@
 from __future__ import annotations
 
 import http.client
+import json
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 from test_episteme_hook import (  # noqa: F401  (fixtures: ``_no_network`` is autouse)
+    DEFAULT_HINT,
     MESSAGES,
     NOTICE,
+    SCRIPT,
     _no_network,
     _run,
     tags,
@@ -76,3 +82,25 @@ def test_claude_falls_back_to_git_when_the_pypi_url_is_not_https(
     out = _run("claude", "SessionStart", {}, None)
 
     assert out == {"systemMessage": f"\x1b[1;32m{NOTICE}\x1b[0m"}
+
+
+def test_a_copy_without_the_update_script_gives_the_default_hint(tags, tmp_path: Path) -> None:
+    tags("v9.0.0")
+    copy = tmp_path / "copy" / "hooks"
+    copy.mkdir(parents=True)
+    manifest = SCRIPT.parents[1] / ".claude-plugin"
+    shutil.copytree(manifest, copy.parent / ".claude-plugin")
+    for name in (SCRIPT.name, "episteme-messages.py"):
+        shutil.copy(SCRIPT.with_name(name), copy / name)
+
+    args = ("--event", "SessionStart")
+    result = subprocess.run(  # nosec B603: fixed interpreter and script
+        [sys.executable, "-I", str(copy / SCRIPT.name), *("--client", "claude"), *args],
+        input="{}",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["systemMessage"].endswith(f"{DEFAULT_HINT}\x1b[0m")

@@ -85,7 +85,7 @@ Then, in each project:
 3. Approve the changes: it registers the server, sets up hooks and permissions, and adds the rule to `CLAUDE.md`.
 
 > [!TIP]
-> `claude mcp list` should show `episteme` connected. The first time takes a while, because it downloads. To update, change the `==X.Y.Z` version in the project's `.mcp.json` or run `uv tool upgrade episteme-memory`.
+> `claude mcp list` should show `episteme` connected. The first time takes a while, because it downloads. To update, run the plugin's `episteme-update.py` script (the new-version notice gives the command) or change the `==X.Y.Z` version in the project's `.mcp.json`; with the command installed, `uv tool upgrade episteme-memory` also works.
 
 <details>
 <summary><b>Option B · By hand (without the skill)</b></summary>

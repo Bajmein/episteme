@@ -28,7 +28,7 @@ Si el proyecto estaba registrado en scope local (`claude mcp get episteme` dice 
 
 Alternativa desde GitHub (repo público, sin credenciales por HTTPS): `uv tool install git+https://github.com/Bajmein/episteme@<tag>`, o `git+ssh://git@github.com/Bajmein/episteme@<tag>` si ya usas SSH con GitHub; el paquete se llama `episteme-memory`. En `.mcp.json`, `"args": ["--from", "git+https://github.com/Bajmein/episteme@<tag>", "episteme", "--project", "fabrik"]`: con `uvx --from <origen>`, lo que sigue al origen es el ejecutable (`episteme`). Sin `--vault` usa el vault global `~/.episteme` y lo crea, con un `episteme.toml` mínimo (zona `memory`), si no existe.
 
-Actualizar es cambiar la versión `==X.Y.Z` en `args` del `.mcp.json` (con el binario, `uv tool upgrade episteme-memory`). Para desarrollo, una entrada aparte `episteme-dev` en el mismo `.mcp.json` (y en `enabledMcpjsonServers`) que no fija versión: `"command": "uv", "args": ["run", "--directory", "<ruta del clone>", "episteme", "--project", "fabrik"]`.
+Actualizar es correr [`episteme-update.py`](#actualizar-episteme) (con el binario instalado reinstala la tool con `==`; un registro `uvx` con `==X.Y.Z` en `args` del `.mcp.json` lo cambias a mano). Para desarrollo, una entrada aparte `episteme-dev` en el mismo `.mcp.json` (y en `enabledMcpjsonServers`) que no fija versión: `"command": "uv", "args": ["run", "--directory", "<ruta del clone>", "episteme", "--project", "fabrik"]`.
 
 ## Windows
 
@@ -60,7 +60,7 @@ Los mismos comandos sirven en PowerShell. Después, reinicia Claude Code.
 
 - **Por máquina y por cuenta.** Los plugins viven en el directorio de configuración de Claude Code. Si usas varias cuentas (`CLAUDE_CONFIG_DIR` o lanzadores que lo cambian), repite la instalación con cada una.
 - **Sin credenciales.** El repo es público, así que el marketplace se clona sin iniciar sesión. El atajo `Bajmein/episteme` puede clonar por SSH: si no tienes clave SSH, usa `CLAUDE_CODE_PLUGIN_PREFER_HTTPS=1` o la URL completa (`claude plugin marketplace add https://github.com/Bajmein/episteme`). En Windows hace falta Git for Windows en el `PATH`.
-- **Actualizar.** `claude plugin update episteme@episteme` y reinicia Claude Code (o `/reload-plugins`). Llegan cambios cuando sube la versión del plugin, que es la del release. La actualización automática viene apagada en los marketplaces de terceros; se enciende en `/plugin` → Marketplaces.
+- **Actualizar.** Lo hace [`episteme-update.py`](#actualizar-episteme) (o a mano: `claude plugin update episteme@episteme` y reinicia Claude Code, o `/reload-plugins`). Llegan cambios cuando sube la versión del plugin, que es la del release. La actualización automática viene apagada en los marketplaces de terceros; se enciende en `/plugin` → Marketplaces.
 - **Quitar.** `claude plugin uninstall episteme@episteme`.
 - **Quien tenía la skill enlazada** (versiones anteriores, en `~/.claude/skills/episteme-setup`): borra el enlace; si no, quedan las dos, `/episteme-setup` y `/episteme:setup`.
 
@@ -76,9 +76,25 @@ Los mismos comandos sirven en PowerShell. Después, reinicia Claude Code.
 | [`/episteme:copilot`](../plugin/skills/copilot/SKILL.md) | La persona | Activa Copilot CLI con episteme en el proyecto: MCP, hooks y regla (ver «Copilot CLI (opcional)») |
 | [`/episteme:convenciones`](../plugin/skills/convenciones/SKILL.md) | Claude, al hacer un commit o abrir un PR o un issue; o la persona | Formato de commits (Conventional Commits), del cuerpo de un PR y de los issues de error y propuesta. El `CONTRIBUTING.md` o el `CLAUDE.md` del proyecto mandan sobre ella |
 
-El plugin sigue a la versión del release y el servidor a la versión fijada en cada proyecto: si actualizas uno, actualiza el otro (ver «Actualizar episteme» en `/episteme:setup`). Al pasar de una versión anterior a 0.20.0, vuelve a correr `/episteme:setup` en cada proyecto: los hooks llaman ahora a `context` con `mode`, y la skill quita del `allow` los tools que ya no existen (`surface`, `constraints`, `links` y `docs_status`). Al pasar de una versión anterior a 0.24.0, vuelve a correrlo para añadir el hook `Stop`: el recall del mensaje siguiente usa lo que nombró el agente en su respuesta.
+El plugin sigue a la versión del release y el servidor a la versión fijada en cada proyecto: [`episteme-update.py`](#actualizar-episteme) pone al día los dos, en orden. Al pasar de una versión anterior a 0.20.0, vuelve a correr `/episteme:setup` en cada proyecto: los hooks llaman ahora a `context` con `mode`, y la skill quita del `allow` los tools que ya no existen (`surface`, `constraints`, `links` y `docs_status`). Al pasar de una versión anterior a 0.24.0, vuelve a correrlo para añadir el hook `Stop`: el recall del mensaje siguiente usa lo que nombró el agente en su respuesta.
 
-Al abrir una sesión, el plugin avisa en verde si hay una versión nueva (`episteme vA.B.C disponible (tienes vX.Y.Z): …`); agy y Copilot CLI avisan igual con su copia del hook. Al verlo, actualiza el servidor y el plugin como en «Actualizar episteme». Si actualizas de otra forma (por ejemplo, con una tarea de mise), pon el comando en la variable de entorno `EPISTEME_UPDATE_HINT` y el aviso lo mostrará en vez de la pista por defecto. Detalle en [Aviso de versión nueva](hooks.md#aviso-de-versión-nueva).
+Al abrir una sesión, el plugin avisa en verde si hay una versión nueva (`episteme vA.B.C disponible (tienes vX.Y.Z): …`); agy y Copilot CLI avisan igual con su copia del hook. La pista es el comando del script con la ruta real del plugin (en las copias de agy y Copilot CLI, que no traen el script, `mira «Actualizar episteme» en /episteme:setup`). Si actualizas de otra forma (por ejemplo, con una tarea de mise), pon el comando en la variable de entorno `EPISTEME_UPDATE_HINT` y el aviso lo mostrará en su lugar. Detalle en [Aviso de versión nueva](hooks.md#aviso-de-versión-nueva).
+
+### Actualizar episteme
+
+```sh
+uv run --no-config --script <plugin>/hooks/episteme-update.py --root <carpeta de tus proyectos> [--root …] [--check]
+```
+
+Necesita red y no es un hook: lo corres tú. Con `--check` solo dice qué haría. Orden:
+
+1. **Servidor.** La última versión sale de PyPI; si difiere, reinstala la tool de uv con `uv tool install episteme-memory==X.Y.Z` (antes quita la tool vieja `episteme`, de git). Con servidores corriendo, o si no puede comprobarlo (Windows), no la toca y dice qué cerrar.
+2. **Registros `uvx`.** Los `.mcp.json` bajo cada `--root` con `episteme-memory==X.Y.Z` en otra versión solo se nombran: se cambian a mano.
+3. **Plugins de Claude Code** de la cuenta actual, si hay `claude`: `claude plugin marketplace update` y `claude plugin update` de `episteme` y `episteme-docs`. Reinicia Claude Code después.
+4. **Proyectos.** `episteme-sync.py --global` en cada `--root` (ver [Puesta al día de los proyectos](hooks.md#puesta-al-día-de-los-proyectos)).
+5. **Coherencia.** Una línea final compara las versiones.
+
+En agy y Copilot CLI, corre el script desde la instalación del plugin de Claude Code o con la ruta del checkout. Detalle en [Actualizar episteme](hooks.md#actualizar-episteme).
 
 La config de cada proyecto (los hooks y permisos de `/episteme:setup`, y las copias de `/episteme:agy` y `/episteme:copilot`) se pone al día sola al abrir Claude Code en él. Para todos a la vez, con el plugin de agy y el de Copilot: `uv run --no-config --script <plugin>/hooks/episteme-sync.py --root <carpeta> --global`. Detalle en [Puesta al día de los proyectos](hooks.md#puesta-al-día-de-los-proyectos).
 

@@ -23,7 +23,9 @@ gets it at the head of the welcome's ``additionalContext`` (one JSON object: Cop
 only the first), agy as an ``errorMessage`` step (only interactive: never with ``-p``), both
 prefixed ``episteme · aviso:``, and Claude Code (``--client claude``, registered by the
 plugin's ``hooks.json``) as a green ``systemMessage``; with ``claude`` the server is not
-started. The hint after the notice comes from ``EPISTEME_UPDATE_HINT``.
+started. The hint after the notice is ``EPISTEME_UPDATE_HINT`` when set; otherwise the command
+of ``episteme-update.py`` next to this hook (``default_hint``), or ``DEFAULT_HINT`` in the
+agy and Copilot copies, which carry no script.
 
 With ``claude`` it also brings the open project's episteme config up to date with the
 plugin (``episteme-sync.py`` next to it: hook copies, templates, settings), files only, and
@@ -394,6 +396,14 @@ def _numbers(version: str) -> tuple[int, ...]:
     return tuple(int(part) for part in version.removeprefix("v").split("."))
 
 
+def default_hint() -> str:
+    """The update command when ``episteme-update.py`` sits next to this hook, else DEFAULT_HINT."""
+    script = Path(__file__).resolve().with_name("episteme-update.py")
+    if not script.is_file():
+        return DEFAULT_HINT
+    return f'uv run --no-config --script "{script}" --root <carpeta de tus proyectos>'
+
+
 def update_notice(installed: str) -> str:
     """The newer-release notice for the person, or "" when up to date or the check failed."""
     module = messages()
@@ -405,7 +415,7 @@ def update_notice(installed: str) -> str:
         return ""
     if not latest or not newer(installed, latest):
         return ""
-    hint = os.environ.get("EPISTEME_UPDATE_HINT") or DEFAULT_HINT
+    hint = os.environ.get("EPISTEME_UPDATE_HINT") or default_hint()
     return f"episteme {latest} disponible (tienes v{installed.removeprefix('v')}): {hint}"
 
 
