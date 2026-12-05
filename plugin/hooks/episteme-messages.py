@@ -22,6 +22,7 @@ The session keys and the schema are those of ``src/episteme/messages/store.py``.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -568,23 +569,28 @@ def pypi_version() -> str | None:
     or JSON failure is raised.
     """
     url = os.environ.get("EPISTEME_UPDATE_PYPI") or PYPI_URL
-    if urllib.parse.urlparse(url).scheme not in {"https", "file"}:
-        raise ValueError(f"EPISTEME_UPDATE_PYPI must be https or file: {url}")
+    _check_scheme(url)
     request = urllib.request.Request(url, headers={"Accept": "application/json"})
     # fixed URL or one the person chose, its scheme checked above
     with urllib.request.urlopen(request, timeout=UPDATE_TIMEOUT) as response:  # nosec B310
+        _check_scheme(response.url)  # a redirect must not leave https or file
         info = json.load(response)["info"]
     version = info["version"]
-    if info.get("yanked") or not re.fullmatch(r"\d+(\.\d+)*", version):
+    if info.get("yanked") or not re.fullmatch(r"[0-9]+(\.[0-9]+)*", version):
         return None
     return "v" + version
+
+
+def _check_scheme(url: str) -> None:
+    if urllib.parse.urlparse(url).scheme not in {"https", "file"}:
+        raise ValueError(f"the PyPI URL must be https or file: {url}")
 
 
 def remote_version() -> str | None:
     """``pypi_version``; ``remote_tag`` only when PyPI fails, not when it answers None."""
     try:
         return pypi_version()
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
         return remote_tag()
 
 

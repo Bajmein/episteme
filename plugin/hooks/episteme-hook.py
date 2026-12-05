@@ -18,14 +18,12 @@ format.
 At session start it also tells the person when a newer release is out: the latest final
 version on PyPI, or, when PyPI does not answer, the last ``v*`` tag of the repo
 (``git ls-remote``, https and then ssh), cached a day in ``~/.cache/episteme/update.json``
-(``latest_tag`` of ``episteme-messages.py``), against the installed version. Copilot gets
-it at the head of the welcome's ``additionalContext`` (one JSON object: Copilot reads only the
-first), agy
-as an ``errorMessage`` step (only interactive: never with ``-p``), both prefixed
-``episteme · aviso:``,
-and Claude Code (``--client claude``, registered by the plugin's ``hooks.json``) as a
-green ``systemMessage``; with ``claude`` the server is not started. The hint after the
-notice comes from ``EPISTEME_UPDATE_HINT``.
+(``latest_tag`` of ``episteme-messages.py``), against the installed version. Copilot
+gets it at the head of the welcome's ``additionalContext`` (one JSON object: Copilot reads
+only the first), agy as an ``errorMessage`` step (only interactive: never with ``-p``), both
+prefixed ``episteme · aviso:``, and Claude Code (``--client claude``, registered by the
+plugin's ``hooks.json``) as a green ``systemMessage``; with ``claude`` the server is not
+started. The hint after the notice comes from ``EPISTEME_UPDATE_HINT``.
 
 With ``claude`` it also brings the open project's episteme config up to date with the
 plugin (``episteme-sync.py`` next to it: hook copies, templates, settings), files only, and

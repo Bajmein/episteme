@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import importlib.util
 import json
 import os
@@ -267,6 +268,19 @@ def test_claude_falls_back_to_git_when_pypi_answers_broken_json(
     out = _run("claude", "SessionStart", {}, None)
 
     assert out == {"systemMessage": f"\x1b[1;32m{NOTICE}\x1b[0m"}
+
+
+def test_remote_version_falls_back_to_git_on_an_incomplete_http_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken(*args: object, **kwargs: object) -> None:
+        raise http.client.IncompleteRead(b"")
+
+    monkeypatch.setenv("EPISTEME_UPDATE_PYPI", "https://pypi.invalid/episteme.json")
+    monkeypatch.setattr(MESSAGES.urllib.request, "urlopen", broken)
+    monkeypatch.setattr(MESSAGES, "remote_tag", lambda: "v9.0.0")
+
+    assert MESSAGES.remote_version() == "v9.0.0"
 
 
 def test_claude_falls_back_to_git_when_the_pypi_url_is_not_https(
