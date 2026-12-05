@@ -198,10 +198,10 @@ def _register_messages(server: MCPServer, engine: Engine, store: Store) -> None:
         a session that ended (Claude Code or Copilot CLI exited) also has "left": true.
         action="send" with to (an address or project:<name>) or reply_to, body and
         optional urgent returns {"id", "recipients"}. When a recipient given by address has
-        been idle 30 minutes or more, or left, it adds "warnings": [{"to", "idle_minutes",
-        "left": true only if it left, "alternatives": [newer sessions of the same account
-        and project]}]; the message is still queued. A session waiting for messages
-        (live waiter) counts as active.
+        been idle 30 minutes or more, left or was replaced, it adds "warnings": [{"to",
+        "idle_minutes", "left"/"replaced_by" if so, "alternatives": [its replacement, newer
+        sessions of the same account and project]}]; the message is still queued. A session
+        waiting for messages (live waiter) counts as active.
         action="inbox" returns your unread messages, urgent first, with their full body:
         {"messages": [{"id", "from", "to", "thread", "urgent", "body", "created"}]}; they
         become read. action="done" with ids marks messages attended: {"done": [ids]}.
@@ -211,7 +211,7 @@ def _register_messages(server: MCPServer, engine: Engine, store: Store) -> None:
         An address belongs to one session of one account: resuming the session from another
         Claude Code account (another CLAUDE_CONFIG_DIR) or clearing it (/clear) gives a new address,
         and messages received at the old one can no longer be answered or marked done.
-        Close them with done or reply_to first; afterwards who tells you the new address.
+        Close them first. who, send and sent (open deliveries) give the new one as "replaced_by".
 
         More than 10 sends since the last human prompt are refused (invalid_argument): wait
         for the user. A client that does not identify its session cannot use this tool.
@@ -394,11 +394,17 @@ def deliver(engine: Engine, store: Store | None, call: HookCall) -> str:
 def register_session(engine: Engine, store: Store | None, call: HookCall) -> None:
     """Register the hook's session in the message store, for ``context(mode="welcome")``.
 
-    Never raises for storage or identity problems: a hook must not fail the session.
+    After a ``/clear`` (``session.IDS["replaces"]``, consumed here either way) the session
+    it ended is marked as replaced by this one. Never raises for storage or identity
+    problems: a hook must not fail the session.
     """
+    replaces = sessions.IDS.pop("replaces", None)
     try:
         who = _hook_identity(engine, store, call)
-        if who is not None and store is not None:
-            store.touch(who)
+        if who is None or store is None:
+            return
+        store.touch(who)
+        if replaces not in (None, who.session_id):
+            store.replace(identity(who.project, replaces, CALLER.get()), who)
     except (sqlite3.Error, OSError, EpistemeError):
         return

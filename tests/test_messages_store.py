@@ -403,7 +403,7 @@ def test_schema_is_versioned_and_incremental_vacuum(tmp_path: Path) -> None:
     store.touch(_who("proton"))
 
     with _db(store) as conn:
-        assert conn.execute("pragma user_version").fetchone()[0] == 2
+        assert conn.execute("pragma user_version").fetchone()[0] == 3
         assert conn.execute("pragma auto_vacuum").fetchone()[0] == 2
         tables = {r[0] for r in conn.execute("select name from sqlite_master where type='table'")}
     assert {"sessions", "messages", "deliveries", "waiters", "budget"} <= tables
@@ -628,7 +628,7 @@ def test_left_at_migration_keeps_the_rows_of_a_version_1_base(tmp_path: Path) ->
     store.touch(_who("proton"))
 
     with closing(_db(store)) as conn:
-        assert conn.execute("pragma user_version").fetchone()[0] == 2
+        assert conn.execute("pragma user_version").fetchone()[0] == 3
         row = conn.execute("select address, left_at from sessions where key = 'k'").fetchone()
     assert row == ("claude-x.episteme.abcd", None)
 
@@ -650,4 +650,178 @@ def test_left_at_migration_already_applied_by_another_server_is_tolerated(
     store.touch(_who("proton"))
 
     with closing(_db(store)) as conn:
-        assert conn.execute("pragma user_version").fetchone()[0] == 2
+        assert conn.execute("pragma user_version").fetchone()[0] == 3
+
+
+def _replaced_by(store: Store, who: Identity) -> str | None:
+    with closing(_db(store)) as conn:
+        sql = "select replaced_by from sessions where key = ?"
+        return conn.execute(sql, (who.key,)).fetchone()[0]
+
+
+def test_same_session_in_another_claude_account_replaces_the_old_one(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    old, other = _who("proton", "s1"), _who("work", "s2")
+    store.touch(old)
+    store.touch(other)
+
+    new = store.touch(_who("gmail", "s1"))
+
+    assert _replaced_by(store, old) == new
+    assert _replaced_by(store, other) is None
+    assert _replaced_by(store, _who("gmail", "s1")) is None
+
+
+def test_a_later_account_does_not_overwrite_a_replacement(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    first, second, third = _who("proton", "s1"), _who("gmail", "s1"), _who("work", "s1")
+    store.touch(first)
+    second_address = store.touch(second)
+
+    third_address = store.touch(third)
+
+    assert _replaced_by(store, first) == second_address
+    assert _replaced_by(store, second) == third_address
+
+
+def test_a_chain_of_replacements_points_to_the_last_session(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    sender = Identity("agy", "", "sa", "episteme")
+    first, second, third = _who("proton", "s1"), _who("gmail", "s1"), _who("work", "s1")
+    for who in (sender, first, second, third):
+        store.touch(who)
+
+    result = _send(store, sender, "hi", to=_address_of(store, first))
+    rows = {row["address"]: row for row in store.who(sender)}
+
+    assert result["warnings"][0]["replaced_by"] == _address_of(store, third)
+    assert rows[_address_of(store, first)]["replaced_by"] == _address_of(store, third)
+
+
+def test_a_replaced_session_that_comes_back_is_no_longer_marked(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    a, old, new = _who("work", "sa"), _who("proton", "s1"), _who("proton", "s2")
+    for who in (a, old, new):
+        store.touch(who)
+    store.replace(old, new)
+
+    store.touch(old)
+
+    assert _replaced_by(store, old) is None
+    assert "warnings" not in _send(store, a, "hi", to=_address_of(store, old))
+
+
+def test_an_expired_successor_is_not_named(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    a, old, new = _who("work", "sa"), _who("proton", "s1"), _who("proton", "s2")
+    for who in (a, old, new):
+        store.touch(who)
+    store.replace(old, new)
+    _idle(store, new, 24 * 30)
+
+    rows = {row["address"]: row for row in store.who(a)}
+
+    assert "replaced_by" not in rows[_address_of(store, old)]
+
+
+def test_another_client_with_the_same_session_id_replaces_nothing(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    old = _who("proton", "s1")
+    store.touch(old)
+
+    store.touch(Identity("copilot", "", "s1", "episteme"))
+
+    assert _replaced_by(store, old) is None
+
+
+def test_replace_links_the_old_session_to_the_new_one(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    old, new, newest = _who("proton", "s1"), _who("proton", "s2"), _who("proton", "s3")
+    store.touch(old)
+    new_address = store.touch(new)
+    store.touch(newest)
+
+    store.replace(old, new)
+    store.replace(old, newest)
+
+    assert _replaced_by(store, old) == new_address
+
+
+def test_replace_does_nothing_when_a_session_is_missing(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    old, new = _who("proton", "s1"), _who("proton", "s2")
+    store.touch(old)
+
+    store.replace(old, new)
+    store.replace(new, old)
+
+    assert _replaced_by(store, old) is None
+    with closing(_db(store)) as conn:
+        assert conn.execute("select count(*) from sessions").fetchone()[0] == 1
+
+
+def test_send_to_a_replaced_session_points_to_its_successor(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    a, old, new = _who("work", "sa"), _who("proton", "s1"), _who("proton", "s2")
+    newest = _who("proton", "s3")
+    for who in (a, old, new, newest):
+        store.touch(who)
+    store.replace(old, new)
+
+    result = _send(store, a, "hi", to=_address_of(store, old))
+
+    [warning] = result["warnings"]
+    assert warning["to"] == _address_of(store, old)
+    assert warning["replaced_by"] == _address_of(store, new)
+    assert warning["idle_minutes"] < 30 and "left" not in warning
+    assert warning["alternatives"] == [_address_of(store, new), _address_of(store, newest)]
+    assert result["recipients"] == [warning["to"]]
+
+
+def test_who_and_sent_show_the_successor_of_a_replaced_session(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    a, old, new = _who("work", "sa"), _who("proton", "s1"), _who("proton", "s2")
+    for who in (a, old, new):
+        store.touch(who)
+    first = _send(store, a, "read this", to=_address_of(store, old))
+    store.inbox(old)
+    second = _send(store, a, "open", to=_address_of(store, old))
+    store.replace(old, new)
+
+    rows = {row["address"]: row for row in store.who(a)}
+    sent = {m["id"]: m["deliveries"] for m in store.sent(a)}
+
+    assert rows[_address_of(store, old)]["replaced_by"] == _address_of(store, new)
+    assert "replaced_by" not in rows[_address_of(store, new)]
+    assert sent[second["id"]] == [
+        {"to": _address_of(store, old), "state": "pending", "replaced_by": _address_of(store, new)}
+    ]
+    assert sent[first["id"]] == [{"to": _address_of(store, old), "state": "read"}]
+
+
+def test_replaced_by_migration_keeps_the_rows_of_a_version_2_base(tmp_path: Path) -> None:
+    from episteme.messages import store as store_module
+
+    path = tmp_path / ".index" / "messages.db"
+    path.parent.mkdir()
+    with closing(sqlite3.connect(path)) as conn:
+        for script in store_module._MIGRATIONS[:2]:
+            conn.executescript(script)
+        conn.execute("pragma user_version = 2")
+        seen = _hours_ago(0)
+        conn.execute(
+            "insert into sessions values ('k', 'claude', 'x', 'episteme', 's', "
+            "'claude-x.episteme.abcd', ?, ?, 0, ?)",
+            (seen, seen, seen),
+        )
+        conn.commit()
+    store = _store(tmp_path)
+
+    store.touch(_who("proton"))
+
+    with closing(_db(store)) as conn:
+        assert conn.execute("pragma user_version").fetchone()[0] == 3
+        row = conn.execute(
+            "select address, left_at, replaced_by from sessions where key = 'k'"
+        ).fetchone()
+    assert row == ("claude-x.episteme.abcd", seen, None)
