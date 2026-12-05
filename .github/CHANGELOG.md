@@ -4,6 +4,8 @@ Cambios de cada versión de `episteme`. El formato sigue [Keep a Changelog](http
 
 ## [Sin publicar]
 
+## [0.40.0] - 2026-12-04
+
 ### Añadido
 
 - episteme se publica en PyPI como `episteme-memory` (el comando sigue siendo `episteme`), con `release.yml` (trusted publishing) al subir un tag `v*`.
@@ -700,7 +702,8 @@ Sin tag propio: salió dentro de `v0.3.3`.
 - Tools `search`, `read` y `links`; `remember` y `revise` con validación del esquema; `review` y `context`; los tools para hooks.
 - `scripts/migrate_omega.py` para migrar un export de OMEGA.
 
-[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.39.0...HEAD
+[Sin publicar]: https://github.com/Bajmein/episteme/compare/v0.40.0...HEAD
+[0.40.0]: https://github.com/Bajmein/episteme/compare/v0.39.0...v0.40.0
 [0.39.0]: https://github.com/Bajmein/episteme/compare/v0.38.0...v0.39.0
 [0.38.0]: https://github.com/Bajmein/episteme/compare/v0.37.0...v0.38.0
 [0.37.0]: https://github.com/Bajmein/episteme/compare/v0.36.0...v0.37.0

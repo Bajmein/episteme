@@ -2,7 +2,7 @@
 
 ![episteme: Agentic Memory & Knowledge Vault. Persistent Knowledge Engine for AI Workflows.](https://raw.githubusercontent.com/Bajmein/episteme/main/static/banner-episteme.jpg)
 
-<a href="https://github.com/Bajmein/episteme/tags"><img alt="Versión" src="https://img.shields.io/badge/versi%C3%B3n-v0.39.0-8B5CF6?style=for-the-badge"></a>
+<a href="https://github.com/Bajmein/episteme/tags"><img alt="Versión" src="https://img.shields.io/badge/versi%C3%B3n-v0.40.0-8B5CF6?style=for-the-badge"></a>
 <a href="https://www.python.org/"><img alt="Python" src="https://img.shields.io/badge/python-3.14+-3670A0?style=for-the-badge&logo=python&logoColor=ffdd54"></a>
 <a href="https://github.com/Bajmein/episteme/blob/main/LICENSE"><img alt="Licencia MIT" src="https://img.shields.io/badge/licencia-MIT-yellow?style=for-the-badge"></a>
 <a href="https://github.com/Bajmein/episteme/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/Bajmein/episteme/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI"></a>
@@ -34,7 +34,7 @@ Un agente de IA es como un colega brillante que cada mañana llega sin recordar 
 **Tus notas son archivos Markdown tuyos y no salen de tu máquina** (se abren con [Obsidian](https://obsidian.md/) o cualquier editor). Solo usa la red al instalar y con `/episteme-docs:docs`, si la usas.
 
 > [!NOTE]
-> **Versión actual: v0.39.0.** Funciona en Linux, macOS y Windows. Las novedades, en el [CHANGELOG](https://github.com/Bajmein/episteme/blob/main/.github/CHANGELOG.md).
+> **Versión actual: v0.40.0.** Funciona en Linux, macOS y Windows. Las novedades, en el [CHANGELOG](https://github.com/Bajmein/episteme/blob/main/.github/CHANGELOG.md).
 
 ### Cómo funciona
 
@@ -95,7 +95,7 @@ Primero instala el comando con `uv tool install episteme-memory` (el paquete de 
     "episteme": {
       "type": "stdio",
       "command": "uvx",
-      "args": ["--from", "episteme-memory==0.39.0", "episteme", "--project", "<proyecto>"]
+      "args": ["--from", "episteme-memory==0.40.0", "episteme", "--project", "<proyecto>"]
     }
   }
 }
