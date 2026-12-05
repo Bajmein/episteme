@@ -483,3 +483,78 @@ def test_inbox_always_reads_one_message_even_past_the_limit(
     _send(store, a, "y" * MAX_BODY, to=_address(store, b))
 
     assert len(store.inbox(b, max_chars=10)) == 1
+
+
+def _idle(store: Store, who: Identity, hours: float) -> None:
+    with _db(store) as conn:
+        sql = "update sessions set last_seen = ? where key = ?"
+        conn.execute(sql, (_hours_ago(hours), who.key))
+
+
+def _lease(store: Store, who: Identity, hours: float) -> None:
+    with _db(store) as conn:
+        conn.execute(
+            "insert or replace into waiters values (?, 't', ?)", (who.key, _hours_ago(hours))
+        )
+
+
+def test_send_warns_about_an_idle_recipient_and_names_newer_sessions(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    a, b = _who("proton", "sa"), _who("gmail", "sb")
+    newer, other_account = _who("gmail", "sn"), _who("work", "sw")
+    other_project, older = _who("gmail", "sp", project="else"), _who("gmail", "so")
+    for who in (a, b, newer, other_account, other_project, older):
+        store.touch(who)
+    _idle(store, older, 2)
+    _idle(store, b, 1)
+
+    result = _send(store, a, "hi", to=_address_of(store, b))
+
+    [warning] = result["warnings"]
+    assert warning["to"] == _address_of(store, b)
+    assert 59 <= warning["idle_minutes"] <= 61
+    assert warning["alternatives"] == [_address_of(store, newer)]
+    assert result["recipients"] == [warning["to"]]
+
+
+def _address_of(store: Store, who: Identity) -> str:
+    with _db(store) as conn:
+        return conn.execute("select address from sessions where key = ?", (who.key,)).fetchone()[0]
+
+
+@pytest.mark.parametrize(
+    ("idle_hours", "lease_hours", "warned"),
+    [(5 / 60, None, False), (1, 0.5, False), (5, 4, True), (1, None, True)],
+)
+def test_send_warns_only_when_idle_and_without_a_live_waiter(
+    pair: tuple[Store, Identity, Identity],
+    idle_hours: float,
+    lease_hours: float | None,
+    warned: bool,
+) -> None:
+    store, a, b = pair
+    _idle(store, b, idle_hours)
+    if lease_hours is not None:
+        _lease(store, b, lease_hours)
+
+    result = _send(store, a, "hi", to=_address_of(store, b))
+
+    assert ("warnings" in result) is warned
+
+
+def test_send_to_a_project_never_warns(pair: tuple[Store, Identity, Identity]) -> None:
+    store, a, b = pair
+    _idle(store, b, 1)
+
+    result = _send(store, a, "hi", to="project:episteme")
+
+    assert "warnings" not in result
+
+
+def test_who_reports_idle_minutes(pair: tuple[Store, Identity, Identity]) -> None:
+    store, a, b = pair
+    _idle(store, b, 1)
+
+    [row] = store.who(a)
+
+    assert 59 <= row["idle_minutes"] <= 61

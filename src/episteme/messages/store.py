@@ -46,6 +46,9 @@ ITEM_CHARS = 300  # beyond body and sender: "[id] from …: " and the as_data wr
 GROUP_PREFIX = "project:"
 CLIENTS = ("claude", "agy", "copilot")
 OPEN_STATES = ("pending", "notified")
+IDLE_MINUTES = 30  # a recipient idle this long gets a warning in send
+# Copied in plugin/hooks/episteme-messages.py: a waiter lease older than this is an orphan.
+WAIT_LIMIT = 3 * 3600 + 55 * 60
 
 # Additive only: several episteme versions share ``.index/``, so never drop or rename.
 # ``user_version`` is the number of scripts applied.
@@ -158,6 +161,20 @@ def _now() -> datetime:
     return datetime.now(UTC)
 
 
+def _live_waiters(conn: sqlite3.Connection, now: datetime) -> set[str]:
+    """Session keys whose waiter lease is younger than ``WAIT_LIMIT``."""
+    cutoff = (now - timedelta(seconds=WAIT_LIMIT)).isoformat()
+    rows = conn.execute("select session_key from waiters where started >= ?", (cutoff,))
+    return {row[0] for row in rows}
+
+
+def _idle_minutes(last_seen: str, now: datetime, waiting: bool) -> int:
+    """Whole minutes since ``last_seen``; 0 for a session with a live waiter."""
+    if waiting:
+        return 0
+    return max(0, int((now - datetime.fromisoformat(last_seen)).total_seconds() // 60))
+
+
 def _boundary_blocks(cfg: Messages, a: str, b: str) -> bool:
     """True when ``isolated`` forbids talking between client prefixes ``a`` and ``b``."""
     return a != b and (a in cfg.isolated or b in cfg.isolated)
@@ -243,7 +260,8 @@ class Store:
         """Sessions seen within ``expire_hours`` that ``caller`` may talk to.
 
         Skips the caller, projects outside ``[messages] projects`` and clients across the
-        ``isolated`` boundary. Each item has ``address``, ``project``, ``last_seen``.
+        ``isolated`` boundary. Each item has ``address``, ``project``, ``last_seen`` and
+        ``idle_minutes`` (0 while a live waiter holds the session).
         """
         self.touch(caller)
 
@@ -253,8 +271,14 @@ class Store:
                 "where last_seen >= ? order by last_seen desc",
                 (self._expiry_cutoff(now),),
             ).fetchall()
+            live = _live_waiters(conn, now)
             return [
-                {"address": address, "project": proj, "last_seen": seen}
+                {
+                    "address": address,
+                    "project": proj,
+                    "last_seen": seen,
+                    "idle_minutes": _idle_minutes(seen, now, key in live),
+                }
                 for key, client, account, proj, address, seen in rows
                 if key != caller.key
                 and (project is None or proj == project)
@@ -278,7 +302,9 @@ class Store:
 
         ``reply_to`` is a message id delivered to ``sender``: the reply goes to that
         message's sender in the same thread, and the original is marked ``done``.
-        Returns ``{"id": int, "recipients": [address, ...]}``. Raises ``invalid`` for a bad
+        Returns ``{"id": int, "recipients": [address, ...]}``, plus ``warnings`` when a
+        recipient given by address has been idle ``IDLE_MINUTES`` or more (see
+        ``_idle_warning``); it is still queued. Raises ``invalid`` for a bad
         body (empty, over ``MAX_BODY``, looks like a secret), both or neither of
         ``to``/``reply_to``, a target across the ``isolated`` boundary or outside
         ``projects``, or more than ``MAX_SENDS`` sends since the last human prompt;
@@ -298,7 +324,15 @@ class Store:
             message_id = _store_message(conn, message, [key for key, _ in recipients])
             if route.reply_to is not None:
                 _finish(conn, sender.key, [route.reply_to], stamp)
-            return {"id": message_id, "recipients": [addr for _, addr in recipients]}
+            result: dict[str, Any] = {
+                "id": message_id,
+                "recipients": [addr for _, addr in recipients],
+            }
+            if not target.strip().startswith(GROUP_PREFIX):
+                warning = self._idle_warning(conn, sender, recipients[0][1], now)
+                if warning:
+                    result["warnings"] = [warning]
+            return result
 
         return self._write(work)
 
@@ -352,6 +386,30 @@ class Store:
                 "([messages] projects/isolated). Pick another address."
             )
         return key, target
+
+    def _idle_warning(
+        self, conn: sqlite3.Connection, sender: Identity, address: str, now: datetime
+    ) -> dict[str, Any] | None:
+        """``{"to", "idle_minutes", "alternatives"}`` when ``address`` is idle, else ``None``.
+
+        A live waiter counts as active. ``alternatives`` are newer, unexpired, reachable
+        sessions of the same prefix and project, most recent first.
+        """
+        key, client, account, project, seen = conn.execute(
+            "select key, client, account, project, last_seen from sessions where address = ?",
+            (address,),
+        ).fetchone()
+        idle = _idle_minutes(seen, now, key in _live_waiters(conn, now))
+        if idle < IDLE_MINUTES:
+            return None
+        rows = conn.execute(
+            "select key, address from sessions where client = ? and account = ? "
+            "and project = ? and last_seen > ? and last_seen >= ? order by last_seen desc",
+            (client, account, project, seen, self._expiry_cutoff(now)),
+        ).fetchall()
+        reachable = self._may_reach(sender.prefix, _prefix(client, account), project)
+        alternatives = [addr for k, addr in rows if reachable and k not in (key, sender.key)]
+        return {"to": address, "idle_minutes": idle, "alternatives": alternatives}
 
     def _group(
         self, conn: sqlite3.Connection, sender: Identity, project: str, now: datetime
