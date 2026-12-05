@@ -34,6 +34,7 @@ class Fake:
         self.calls: list[tuple[str, ...]] = []
         self.answers = {("tool", "list"): tools, ("tool", "dir"): TOOL_DIR + "\n"}
         self.pids = pids
+        self.pgrep_code: int | None = None
 
     def __call__(self, *args: str) -> subprocess.CompletedProcess[str]:
         self.calls.append(args)
@@ -41,6 +42,8 @@ class Fake:
         if args[0] == "/bin/pgrep":
             out = self.pids
         code = 1 if args[0] == "/bin/pgrep" and not out else 0
+        if args[0] == "/bin/pgrep" and self.pgrep_code is not None:
+            code = self.pgrep_code
         return subprocess.CompletedProcess(list(args), code, out, "")
 
     def ran(self, *words: str) -> bool:
@@ -177,3 +180,46 @@ def test_without_a_latest_version_nothing_runs(setup, monkeypatch, capsys) -> No
 
     assert fake.calls == []
     assert "no se instala nada" in capsys.readouterr().out
+
+
+def _pgrep_fails(fake: Fake) -> None:
+    fake.pgrep_code = 2
+
+
+def _no_tool_dir(fake: Fake) -> None:
+    fake.answers[("tool", "dir")] = ""
+
+
+@pytest.mark.parametrize("break_guard", [_pgrep_fails, _no_tool_dir], ids=["rc2", "no-dir"])
+def test_an_unknown_guard_keeps_the_server(setup, capsys, break_guard) -> None:
+    fake = Fake()
+    break_guard(fake)
+    setup(fake)
+
+    UPDATE.run([], check=False)
+
+    assert not fake.ran("tool", "install")
+    assert "no pude comprobar si hay servidores corriendo" in capsys.readouterr().out
+
+
+def test_without_pgrep_the_server_is_kept(setup, capsys) -> None:
+    fake = setup(Fake(), on_path={"uv", "claude"})
+
+    UPDATE.run([], check=False)
+
+    assert not fake.ran("tool", "install")
+    assert "no pude comprobar si hay servidores corriendo" in capsys.readouterr().out
+
+
+def test_an_unexpected_error_still_exits_0(setup, monkeypatch, capsys) -> None:
+    setup(Fake())
+
+    def boom() -> str:
+        raise RuntimeError("roto")
+
+    messages = UPDATE.sibling("episteme-messages.py", "episteme_messages")
+    monkeypatch.setattr(messages, "remote_version", boom)
+    monkeypatch.setattr(UPDATE.sys, "argv", ["episteme-update.py"])
+
+    assert UPDATE.main() == 0
+    assert "episteme-update: falló (RuntimeError: roto)" in capsys.readouterr().out

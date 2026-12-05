@@ -100,14 +100,33 @@ def uv_tools(uv: str) -> dict[str, str]:
     return tools
 
 
-def live_servers(uv: str) -> list[str]:
-    """Pids of running servers of episteme's uv tools (POSIX only)."""
+def live_servers(uv: str) -> list[str] | None:
+    """Pids of running servers of episteme's uv tools (POSIX only); None if unknown."""
     pgrep = shutil.which("pgrep")
     tool_dir = _output(uv, "tool", "dir").strip()
     if not pgrep or not tool_dir:
-        return []
+        return None
     pattern = f"^{re.escape(tool_dir)}/({OLD_TOOL}|{PACKAGE})/bin/python"
-    return _output(pgrep, "-f", pattern).split()
+    done = _command(pgrep, "-f", pattern)
+    if done is None or done.returncode not in (0, 1):
+        return None
+    return done.stdout.split()
+
+
+def _busy(uv: str, installed: str) -> str | None:
+    """Why the server must not be touched now (fails closed); None when it is free."""
+    if sys.platform == "win32":
+        print("aviso: cierra las sesiones de episteme antes; en Windows no se comprueba")
+        return None
+    pids = live_servers(uv)
+    if pids is None:
+        print(f"servidor: v{installed}, no pude comprobar si hay servidores corriendo; no se toca")
+        return "no se pudo comprobar si hay servidores corriendo"
+    if pids:
+        listed = ", ".join(pids)
+        print(f"servidor: v{installed}, hay servidores corriendo (pid {listed}); no se toca")
+        return "servidores corriendo"
+    return None
 
 
 def update_server(latest: str, check: bool) -> str | None:
@@ -129,12 +148,8 @@ def update_server(latest: str, check: bool) -> str | None:
 
 def _reinstall(uv: str, tools: dict[str, str], latest: str, check: bool) -> str | None:
     installed = tools[PACKAGE]
-    if sys.platform == "win32":
-        print("aviso: cierra las sesiones de episteme antes; en Windows no se comprueba")
-    elif pids := live_servers(uv):
-        listed = ", ".join(pids)
-        print(f"servidor: v{installed}, hay servidores corriendo (pid {listed}); no se toca")
-        return "servidores corriendo"
+    if busy := _busy(uv, installed):
+        return busy
     if check:
         print(f"servidor: v{installed} → v{latest} (--check, sin cambios)")
         return "--check"
@@ -238,7 +253,10 @@ def main() -> int:
     reconfigure = getattr(sys.stdout, "reconfigure", None)
     if reconfigure:  # a cp1252 console must not fail on "→"
         reconfigure(errors="replace")
-    run(opts.root, opts.check)
+    try:  # a person's command: any failure is one line and exit code 0, never a traceback
+        run(opts.root, opts.check)
+    except Exception as error:
+        print(f"episteme-update: falló ({type(error).__name__}: {error})")
     return 0
 
 
