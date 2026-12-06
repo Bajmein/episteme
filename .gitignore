@@ -10,6 +10,7 @@ build/
 /CLAUDE.local.md
 .claude/settings.local.json
 .serena/
+docs/temporal/
 .env
 .env.*
 
